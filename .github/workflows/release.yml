@@ -90,7 +90,9 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: true
           sbom: true
-
+      - name: Kisbetus image
+        id: image
+        run: echo "ref=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - name: cosign telepitese
         uses: sigstore/cosign-installer@v4.1.4
 
@@ -100,7 +102,7 @@ jobs:
             "${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
         env:
           REGISTRY: ${{ env.REGISTRY }}
-          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          IMAGE_NAME: ${{ steps.image.outputs.ref }}
           DIGEST: ${{ steps.push.outputs.digest }}
 
       - name: Az alairas ellenorzese
@@ -111,13 +113,13 @@ jobs:
             "${REGISTRY}/${IMAGE_NAME}@${DIGEST}" | tee cosign-verify.json
         env:
           REGISTRY: ${{ env.REGISTRY }}
-          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          IMAGE_NAME: ${{ steps.image.outputs.ref }}
           DIGEST: ${{ steps.push.outputs.digest }}
 
       - name: SBOM eloallitasa
         uses: anchore/sbom-action@v0
         with:
-          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}
+          image: ${{ env.REGISTRY }}/${{ steps.image.outputs.ref }}@${{ steps.push.outputs.digest }}
           format: spdx-json
           output-file: sbom-spdx.json
 
@@ -129,13 +131,13 @@ jobs:
             "${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
         env:
           REGISTRY: ${{ env.REGISTRY }}
-          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+          IMAGE_NAME: ${{ steps.image.outputs.ref }}
           DIGEST: ${{ steps.push.outputs.digest }}
 
       - name: Trivy - kapu a kiadas elott
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}
+          image-ref: ${{ env.REGISTRY }}/${{ steps.image.outputs.ref }}@${{ steps.push.outputs.digest }}
           format: table
           severity: CRITICAL
           ignore-unfixed: true
@@ -167,7 +169,7 @@ jobs:
             echo "cosign verify \\"
             echo "  --certificate-identity-regexp '^https://github.com/${{ github.repository }}/' \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\"
-            echo "  ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}"
+            echo "  ${{ env.REGISTRY }}/${{ steps.image.outputs.ref }}@${{ steps.push.outputs.digest }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

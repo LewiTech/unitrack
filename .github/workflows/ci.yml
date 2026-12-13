@@ -396,7 +396,7 @@ jobs:
     steps:
       - name: Minden job sikeres volt?
         run: |
-          RESULTS='${{ join(needs.*.result, " ") }}'
+          RESULTS="${{ join(needs.*.result, ' ') }}"
           echo "Eredmenyek: $RESULTS"
           for result in $RESULTS; do
             if [ "$result" != "success" ]; then
