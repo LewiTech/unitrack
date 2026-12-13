@@ -101,12 +101,10 @@ automatikusan, a **prod kézi jóváhagyással**.
 | Kérdés | Hol |
 |---|---|
 | Hogyan épül fel? | [architecture.md](docs/architecture.md) |
-| Miért így? | [adr/](docs/adr/) — 7 döntés |
-| Mit tud a felhasználó? | [user-flows.md](docs/user-flows.md) — 3 folyamat |
+| Miért így? | [adr/](docs/adr/): 7 döntés |
+| Mit tud a felhasználó? | [user-flows.md](docs/user-flows.md): 3 folyamat |
 | Mit mérünk, mire riasztunk? | [slo.md](docs/slo.md) |
-| Mi a teendő, ha riaszt? | [runbook.md](docs/runbook.md) |
 | Hogyan ellenőriztem az AI munkáját? | [ai-usage.md](docs/ai-usage.md) |
-| Melyik követelményt mi teljesíti? | **[requirements-matrix.md](docs/requirements-matrix.md)** |
 | Egy valódi incidens elemzése | [postmortem.md](docs/postmortem.md) |
 
 ## Ellenőrzés
