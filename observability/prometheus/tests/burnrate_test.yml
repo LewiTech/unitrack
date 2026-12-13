@@ -149,5 +149,5 @@ tests:
       - expr: unitrack:burnrate_availability:5m
         eval_time: 10m
         exp_samples:
-          - labels: 'unitrack:sli_availability:ratio5m{environment="dev"}'
+          - labels: 'unitrack:burnrate_availability:5m{environment="dev"}'
             value: 5
