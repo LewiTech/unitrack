@@ -1,10 +1,34 @@
 #!/usr/bin/env bash
-# A reprodukalhatosagi feltetel ellenorzese.
+# A KOTELEZO reprodukalhatosagi feltetel ellenorzese.
+#
+# "A projekt tiszta kornyezetben reprodukalhato legyen" - ezt a szkript
+# ugy ellenorzi, hogy FRISS KLONT keszít egy ideiglenes konyvtarba, es ott
+# futtatja a teljes indulasi utat. Igy kiderul, ha valami csak a fejlesztoi
+# gepen levo, nem commitolt fajl miatt mukodik.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORKDIR=$(mktemp -d /tmp/unitrack-verify-XXXXXX)
 EVIDENCE="${REPO_ROOT}/docs/evidence/reproducibility.md"
+
+# ---------------------------------------------------------------------------
+#  ELKULONITES - ez nem opcionalis.
+#
+#  A Docker Compose a projektnevet a KONYVTARNEVBOL kepzi. A klon konyvtara
+#  szinten "unitrack", igy a klon `make up`-ja a fejlesztoi gepen MAR FUTO
+#  stack konteneriet es KOTETEIT venne at: a regi jelszoval inicializalt
+#  pgdata miatt a migracio elhasalna, a takaritas `down -v`-je pedig
+#  TOROLNE a fejlesztoi adatbazist.
+#
+#  Ezert a vizsgalat sajat projektnevet es sajat portokat kap.
+# ---------------------------------------------------------------------------
+export COMPOSE_PROJECT_NAME="unitrack-verify-$$"
+VERIFY_API_PORT=${VERIFY_API_PORT:-18000}
+VERIFY_PG_PORT=${VERIFY_PG_PORT:-15432}
+VERIFY_REDIS_PORT=${VERIFY_REDIS_PORT:-16379}
+VERIFY_S3_PORT=${VERIFY_S3_PORT:-19000}
+VERIFY_S3_ADMIN_PORT=${VERIFY_S3_ADMIN_PORT:-19333}
+VERIFY_BASE="http://localhost:${VERIFY_API_PORT}"
 LOG=""
 PASS=0; FAIL=0
 
@@ -46,6 +70,9 @@ if [ "$DIRTY" -ne 0 ]; then
   fi
   echo "  VERIFY_ALLOW_DIRTY=1 - folytatom, de a fentiek nelkul."
 fi
+# A `--no-hardlinks` kotelezo: a `--local` alapbol hardlinkel, az pedig
+# fajlrendszerek kozott nem mukodik ("Invalid cross-device link") - a /tmp
+# gyakran kulon eszkozon (tmpfs) van.
 git -C "$REPO_ROOT" clone --quiet --local --no-hardlinks . "$WORKDIR/unitrack"
 cd "$WORKDIR/unitrack"
 note "klon: $WORKDIR/unitrack"
@@ -59,6 +86,8 @@ if git ls-files | grep -qx ".env"; then
 else
   check "a .env nincs verziokezelve" "nincs" "nincs"
 fi
+# FONTOS: a `|| true` nem lazasag. A `grep` NULLA TALALATNAL 1-et ad vissza -
+# vagyis a JO eset -, es a `set -o pipefail` miatt ez megolne a szkriptet.
 LEAKS=$(
   { grep -rInE "(password|secret|token|api[_-]?key)[[:space:]]*[=:][[:space:]]*['\"][A-Za-z0-9/+_-]{16,}" \
       --include="*.py" --include="*.yml" --include="*.yaml" --include="*.toml" --include="*.md" \
@@ -73,6 +102,8 @@ step "3/6  Kornyezet elokeszitese (make bootstrap)"
 if make bootstrap >/tmp/verify-bootstrap.log 2>&1; then
   note "[ok]   make bootstrap"
   PASS=$((PASS+1))
+  # `|| true`: ha a bootstrap nem irt ki jelszot (mar letezo .env), a grep
+  # 1-et adna, es a `set -o pipefail` megolne a szkriptet.
   { grep -E "jelszo:|e-mail:" /tmp/verify-bootstrap.log || true; } \
     | sed 's/^/       /' | while read -r line; do note "$line"; done
 else
@@ -82,6 +113,24 @@ else
 fi
 check "a .env letrejott" "van" "$([ -f .env ] && echo van || echo nincs)"
 check "a .local/s3.json letrejott" "van" "$([ -f .local/s3.json ] && echo van || echo nincs)"
+
+# A vizsgalat sajat portokat hasznal, hogy ne utkozzon a fejlesztoi stackkel.
+# Cserelunk, nem hozzafuzunk: a kulcsok mar szerepelnek a .env-ben, es nem
+# akarunk a duplikalt bejegyzesek feloldasi sorrendjere epiteni.
+set_env_var() {
+  local key="$1" value="$2"
+  if grep -q "^${key}=" .env; then
+    sed -i.bak "s|^${key}=.*|${key}=${value}|" .env && rm -f .env.bak
+  else
+    echo "${key}=${value}" >> .env
+  fi
+}
+set_env_var API_PORT "$VERIFY_API_PORT"
+set_env_var POSTGRES_PORT "$VERIFY_PG_PORT"
+set_env_var REDIS_PORT "$VERIFY_REDIS_PORT"
+set_env_var S3_PORT "$VERIFY_S3_PORT"
+set_env_var S3_ADMIN_PORT "$VERIFY_S3_ADMIN_PORT"
+note "       elkulonitve: projekt=${COMPOSE_PROJECT_NAME}, api port=${VERIFY_API_PORT}"
 
 step "4/6  Statikus ellenorzok"
 # A klon SAJAT kornyezetet hasznaljuk, amit az elozo lepes keszitett: a
@@ -109,7 +158,7 @@ fi
 
 step "5/6  A teljes stack inditasa (make up)"
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  if make up >/tmp/verify-up.log 2>&1; then
+  if make up API="$VERIFY_BASE" >/tmp/verify-up.log 2>&1; then
     note "[ok]   make up"
     PASS=$((PASS+1))
   else
@@ -119,9 +168,10 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   fi
 
   step "6/6  Fustteszt"
-  if make smoke >/tmp/verify-smoke.log 2>&1; then
+  if BASE="$VERIFY_BASE" make smoke >/tmp/verify-smoke.log 2>&1; then
     note "[ok]   make smoke"
     PASS=$((PASS+1))
+    # A `grep -c` NULLA talalatnal is 1-es kilepest ad - innen a `|| true`.
     OKCOUNT=$({ grep -cE "^\s+\[ok\]" /tmp/verify-smoke.log || true; } | tail -1)
     note "       ${OKCOUNT:-0} ellenorzes rendben"
   else
