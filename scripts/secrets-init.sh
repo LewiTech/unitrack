@@ -32,14 +32,55 @@ if [ -f "$KEY_FILE" ]; then
 else
   echo "1/5  age kulcspar generalasa..."
   mkdir -p "$KEY_DIR"
-  age-keygen -o "$KEY_FILE" 2>/dev/null
+  # Az age 1.4.0 ota az ALAPERTELMEZES poszt-kvantum hibrid kulcs
+  # (ML-KEM-768 + X25519): a nyilvanos kulcsa `age1pq1`-gyel kezdodik es
+  # ~1956 karakter. Ezt csak az a SOPS tudja hasznalni, amit az age 1.4+
+  # konyvtaraval forditottak; egy regebbi SOPS-nal a cimzett ertelmezese
+  # bukik el. Ezert a klasszikus X25519 kulcsot kerjuk, ami minden
+  # SOPS-valtozattal mukodik.
+  #
+  # Az age figyelmeztet, hogy kesobbi valtozatok tiltani fogjak a nem-PQ
+  # kulcsokkal valo titkositast. Amikor az a nap eljon: hagyd el a
+  # `-pq=false`-t, es frissitsd a SOPS-ot egy age 1.4+ ellen forditott
+  # valtozatra. A projekt tobbi resze valtozatlan marad.
+  if age-keygen -h 2>&1 | grep -q -- '-pq'; then
+    age-keygen -pq=false -o "$KEY_FILE" 2>/dev/null
+  else
+    age-keygen -o "$KEY_FILE" 2>/dev/null
+  fi
   chmod 600 "$KEY_FILE"
 fi
-PUBKEY=$({ grep -oE 'age1[a-z0-9]+' "$KEY_FILE" || true; } | head -1)
+# Az age-keygen pontosan ilyen sort ir a kulcsfajlba:
+#     # public key: age1....
+# Erre illesztunk, nem egy szabad 'age1' mintara: az a fajl barmely mas
+# reszletet is elkaphatja.
+PUBKEY=$(awk '/^# public key:/ {print $NF; exit}' "$KEY_FILE")
 if [ -z "$PUBKEY" ]; then
   echo "HIBA: a kulcsfajlban nincs age nyilvanos kulcs: $KEY_FILE" >&2
+  echo "  Torold a fajlt es futtasd ujra: make secrets-init" >&2
   exit 1
 fi
+# Egy klasszikus age X25519 nyilvanos kulcs pontosan 62 karakter
+# ("age1" + 58). A poszt-kvantum hibrid kulcs `age1pq1`-gyel kezdodik es
+# ~1956 karakter - azt atengedjuk, de figyelmeztetunk, mert regebbi SOPS
+# nem tudja ertelmezni. Barmi mas hibas fajl, es jobb itt megallni, mint
+# harom lepessel kesobb egy homalyos SOPS-hibanal.
+case "$PUBKEY" in
+  age1pq1*)
+    echo "     FIGYELEM: poszt-kvantum kulcs (${#PUBKEY} karakter)."
+    echo "               Csak age 1.4+ ellen forditott SOPS tudja hasznalni."
+    echo "               Klasszikus kulcshoz:  rm $KEY_FILE && make secrets-init"
+    ;;
+  *)
+    if [ "${#PUBKEY}" -ne 62 ]; then
+      echo "HIBA: a nyilvanos kulcs hossza ${#PUBKEY} karakter, 62 helyett." >&2
+      echo "  Kulcsfajl: $KEY_FILE" >&2
+      echo "  age-keygen valtozat: $(age-keygen --version 2>&1 | head -1)" >&2
+      echo "  Torold a kulcsfajlt es futtasd ujra: make secrets-init" >&2
+      exit 1
+    fi
+    ;;
+esac
 echo "     publikus kulcs: $PUBKEY"
 
 # ---- 2. .sops.yaml frissitese ----------------------------------------------
@@ -72,8 +113,18 @@ else
 fi
 
 OWNER_EMAIL="${UNITRACK_OWNER_EMAIL:-hallgato@example.test}"
-TMP=$(mktemp)
-trap 'rm -f "$TMP"' EXIT
+
+# A SOPS a creation_rules-t a BEMENETI fajl utvonalara illeszti. Egy
+# /tmp/tmp.XXXX nev nem illeszkedik a `deploy/secrets/.*\.enc\.ya?ml$`
+# mintara, es a sops ezzel all meg:
+#     error loading config: no matching creation rules found
+# Ezert a koztes fajl a deploy/secrets/ ala kerul, illeszkedo nevvel. A
+# .gitignore kizarja, a trap pedig minden kilepesi uton torli, igy nyers
+# titok nem marad a munkafaban.
+TMP="deploy/secrets/.secrets-init-$$.enc.yaml"
+trap 'rm -f "$TMP"' EXIT INT TERM
+touch "$TMP"
+chmod 600 "$TMP"
 
 sed \
   -e "s|CHANGE_ME_openssl_rand_hex_32|${SECRET_KEY}|g" \
@@ -95,6 +146,7 @@ fi
 # ---- 4. titkositas ---------------------------------------------------------
 echo "4/5  Titkositas SOPS-szal"
 SOPS_AGE_KEY_FILE="$KEY_FILE" sops --encrypt "$TMP" > "$OUTPUT"
+rm -f "$TMP"
 
 # ---- 5. ellenorzes ---------------------------------------------------------
 echo "5/5  Ellenorzes"
