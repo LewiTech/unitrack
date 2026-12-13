@@ -46,7 +46,7 @@ if [ "$DIRTY" -ne 0 ]; then
   fi
   echo "  VERIFY_ALLOW_DIRTY=1 - folytatom, de a fentiek nelkul."
 fi
-git -C "$REPO_ROOT" clone --quiet --local . "$WORKDIR/unitrack"
+git -C "$REPO_ROOT" clone --quiet --local --no-hardlinks . "$WORKDIR/unitrack"
 cd "$WORKDIR/unitrack"
 note "klon: $WORKDIR/unitrack"
 note "commit: $(git rev-parse --short HEAD)"
