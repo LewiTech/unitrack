@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block page_title %}{{ status_code }} — {{ title }}{% endblock %}
+
+{% block content %}
+<div class="empty empty--hero" role="alert">
+  <p class="errorcode" aria-hidden="true">{{ status_code }}</p>
+  <p class="empty-title">{{ title }}</p>
+  <p class="empty-text">{{ detail }}</p>
+  <p class="errorlinks">
+    <a class="btn btn-primary" href="/">Áttekintés</a>
+    {% if status_code == 401 %}
+    <a class="btn btn-secondary" href="/login">Bejelentkezés</a>
+    {% endif %}
+  </p>
+</div>
+{% endblock %}

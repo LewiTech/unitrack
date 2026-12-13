@@ -1,0 +1,49 @@
+{#
+  H9 — a keresési találatlista (`#search-results` tartalma).
+  A `headline` a szerveren készült, már biztonságos HTML (ts_headline),
+  ezért — és KIZÁRÓLAG itt — `|safe`-fel íratjuk ki.
+#}
+{% if results %}
+<p class="result-count">{{ results | length | hu_number }} találat</p>
+<ul class="hitlist">
+  {% for hit in results %}
+  <li class="hit">
+    <div class="hit-thumb">
+      {% if hit.note.preview_key %}
+      <img class="thumb" src="/api/v1/notes/{{ hit.note.id }}/preview" alt="" width="44" height="58" loading="lazy">
+      {% else %}
+      <span class="thumb thumb--empty" aria-hidden="true">◻</span>
+      {% endif %}
+    </div>
+    <div class="hit-main">
+      <p class="hit-head">
+        <a class="chip chip--course" href="/courses/{{ hit.course.id }}">{{ hit.course.code }}</a>
+        <a class="row-title" href="/courses/{{ hit.course.id }}?tab=notes">{{ hit.note.title }}</a>
+      </p>
+      {% if hit.headline %}<p class="hit-headline">{{ hit.headline | safe }}</p>{% endif %}
+      <p class="row-sub">
+        {{ hit.course.title }}
+        {% if hit.note.page_count %} · {{ hit.note.page_count | hu_number }} oldal{% endif %}
+        · feltöltve: {{ hit.note.created_at | hu_date }}
+      </p>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% elif query %}
+<div class="empty">
+  <p class="empty-title">Nincs találat a(z) „{{ query }}” kifejezésre.</p>
+  <p class="empty-text">Lehet, hogy a jegyzet feldolgozása még nem fejeződött be.</p>
+</div>
+{% if system and system.processing_notes %}
+<p class="banner banner--muted" role="status">
+  <span class="banner-ico" aria-hidden="true">i</span>
+  {{ system.processing_notes | hu_number }} jegyzet feldolgozása még folyamatban — lehet, hogy abban is van találat.
+</p>
+{% endif %}
+{% else %}
+<div class="empty">
+  <p class="empty-title">Keress a jegyzeteid szövegében.</p>
+  <p class="empty-text">A feltöltött PDF-ek és Markdown fájlok tartalma kereshető.</p>
+</div>
+{% endif %}

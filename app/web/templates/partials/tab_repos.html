@@ -1,0 +1,57 @@
+{% from "macros/repo_card.html" import repo_card with context %}
+{#
+  Repók fül (H10 kézi szinkron, H11 kártya-polling).
+  A degradált állapotú repókról összevont figyelmeztetés is megjelenik,
+  de a kártyák akkor is a cache-elt adatot mutatják (01-es dok. 5.2).
+#}
+{% set degraded = repos | selectattr("sync_status", "in", ["stale", "rate_limited", "error", "not_found"]) | list %}
+
+<section class="tabsec" aria-labelledby="tab-repos-title">
+  <h2 class="sr-only" id="tab-repos-title">Repók</h2>
+
+  {% if degraded %}
+  <p class="banner banner--warn" role="status">
+    <span class="banner-ico" aria-hidden="true">!</span>
+    {{ degraded | length | hu_number }} repó adata nem friss — a kártyákon a legutóbbi sikeres szinkron adatai láthatók.
+  </p>
+  {% endif %}
+
+  <div class="cardgrid" id="repo-list">
+    {% for repo in repos %}{{ repo_card(repo, course) }}{% endfor %}
+  </div>
+
+  {% if not repos %}
+  <div class="empty">
+    <p class="empty-title">Nincs linkelt git repó.</p>
+    <p class="empty-text">Illeszd be a gyakorlathoz tartozó GitHub repó URL-jét.</p>
+  </div>
+  {% endif %}
+
+  <form class="card form" id="repo-form"
+        method="post" action="/courses/{{ course.id }}/repo-links"
+        hx-post="/courses/{{ course.id }}/repo-links"
+        hx-target="#repo-list" hx-swap="beforeend"
+        hx-indicator="#repo-busy">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+
+    <h3 class="form-title">Repó hozzáadása</h3>
+
+    <div class="form-grid">
+      <p class="field field--wide">
+        <label for="repo-url">Repó URL <span class="req" aria-hidden="true">*</span></label>
+        <input id="repo-url" name="url" type="url" required inputmode="url"
+               placeholder="https://github.com/felhasznalo/repo">
+        <span class="hint">Formátum: https://github.com/felhasznalo/repo</span>
+      </p>
+      <p class="field">
+        <label for="repo-label">Címke</label>
+        <input id="repo-label" name="label" type="text" maxlength="200" placeholder="2. házi">
+      </p>
+    </div>
+
+    <div class="form-actions">
+      <span class="spinner htmx-indicator" id="repo-busy" aria-hidden="true"></span>
+      <button type="submit" class="btn btn-primary">Hozzáadás</button>
+    </div>
+  </form>
+</section>

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block page_title %}{{ semester.code }}{% endblock %}
+
+{% block breadcrumb %}
+<nav class="breadcrumb" aria-label="Morzsamenü">
+  <a href="/semesters">Szemeszterek</a>
+  <span aria-hidden="true">/</span>
+  <span aria-current="page">{{ semester.code }}</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% set f = filters | default({}, true) %}
+
+<header class="pagehead">
+  <h1 class="pagetitle">
+    {{ semester.code }}{% if semester.label %} — {{ semester.label }}{% endif %}
+    {% if semester.is_archived %}
+    <span class="badge badge--neutral"><span class="badge-ico" aria-hidden="true">–</span><span class="badge-txt">Archivált</span></span>
+    {% endif %}
+  </h1>
+  <p class="pagemeta">{{ semester.start_date | hu_date }} – {{ semester.end_date | hu_date }}</p>
+  <p class="creditsummary" id="credit-summary">
+    {{ rows | length | hu_number }} tárgy ·
+    <span id="credit-total" data-testid="credit-total">{{ credit_total | hu_number }} kredit</span>
+  </p>
+</header>
+
+{#
+  H12 — szűrők. `method="get"` + `action`: HTMX nélkül is ugyanazt az
+  oldalt kéri le a szűrőkkel; HTMX-szel csak a `#course-list` cserél.
+#}
+<form class="filterbar" method="get" action="/semesters/{{ semester.id }}"
+      hx-get="/semesters/{{ semester.id }}/courses"
+      hx-trigger="change" hx-target="#course-list" hx-push-url="true"
+      hx-indicator="#course-list-busy">
+  <p class="field field--inline">
+    <label for="filter-kind">Típus</label>
+    <select id="filter-kind" name="kind">
+      <option value=""{% if not f.get("kind") %} selected{% endif %}>Mind</option>
+      <option value="lecture"{% if f.get("kind") == "lecture" %} selected{% endif %}>Előadás</option>
+      <option value="practice"{% if f.get("kind") == "practice" %} selected{% endif %}>Gyakorlat</option>
+    </select>
+  </p>
+
+  <p class="field field--inline">
+    <label for="filter-status">Állapot</label>
+    <select id="filter-status" name="status">
+      <option value=""{% if not f.get("status") %} selected{% endif %}>Mind</option>
+      <option value="planned"{% if f.get("status") == "planned" %} selected{% endif %}>Tervezett</option>
+      <option value="active"{% if f.get("status") == "active" %} selected{% endif %}>Aktív</option>
+      <option value="completed"{% if f.get("status") == "completed" %} selected{% endif %}>Teljesített</option>
+      <option value="dropped"{% if f.get("status") == "dropped" %} selected{% endif %}>Leadott</option>
+    </select>
+  </p>
+
+  <button type="submit" class="btn btn-ghost btn-xs">Szűrés</button>
+  <span class="spinner htmx-indicator" id="course-list-busy" aria-hidden="true"></span>
+  <a class="btn btn-primary" href="#course-form-slot"
+     hx-get="/semesters/{{ semester.id }}/courses/new"
+     hx-target="#course-form-slot" hx-swap="innerHTML">Tárgy hozzáadása</a>
+</form>
+
+<div class="tablewrap">
+  <table class="table table--courses">
+    <caption class="sr-only">A félév tárgyai</caption>
+    <thead>
+      <tr>
+        <th scope="col">Tárgykód</th>
+        <th scope="col">Tárgy neve</th>
+        <th scope="col">Kredit</th>
+        <th scope="col">Típus</th>
+        <th scope="col">Oktató</th>
+        <th scope="col">Állapot</th>
+        <th scope="col">Jegy</th>
+        <th scope="col">Műveletek</th>
+      </tr>
+    </thead>
+    <tbody id="course-list" data-testid="course-list">
+      {% include "partials/course_list.html" %}
+    </tbody>
+  </table>
+</div>
+
+{# HTMX nélkül is kitölthető: az űrlap alapból renderelve van #}
+<div id="course-form-slot">
+  {% include "partials/course_form.html" %}
+</div>
+{% endblock %}

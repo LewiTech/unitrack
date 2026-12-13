@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "macros/badges.html" import course_status_badge with context %}
+{% block page_title %}{{ course.code }} — {{ course.title }}{% endblock %}
+
+{% block breadcrumb %}
+<nav class="breadcrumb" aria-label="Morzsamenü">
+  <a href="/semesters">Szemeszterek</a>
+  <span aria-hidden="true">/</span>
+  <a href="/semesters/{{ semester.id }}">{{ semester.code }}</a>
+  <span aria-hidden="true">/</span>
+  <span aria-current="page">{{ course.code }} — {{ course.title }}</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+{% set current_tab = (tab | default("notes", true)) | string %}
+{% set e = form_errors | default({}, true) %}
+
+<header class="pagehead">
+  <h1 class="pagetitle">{{ course.code }} — {{ course.title }}</h1>
+  <p class="pagemeta">
+    {{ course_kind_label(course.kind) }} ·
+    {{ course.credits }} kredit
+    {% if course.instructor_name %} · {{ course.instructor_name }}{% endif %}
+  </p>
+
+  {% if e %}
+  <div class="flash flash--error" data-testid="flash" role="alert">
+    <span class="banner-ico" aria-hidden="true">!</span>
+    <ul>{% for field, msg in e.items() %}<li>{{ msg }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <form class="inline-form coursemeta" method="post" action="/courses/{{ course.id }}/edit"
+        hx-patch="/courses/{{ course.id }}/edit"
+        hx-trigger="change" hx-target="this" hx-swap="none">
+    <input type="hidden" name="_method" value="PATCH">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+
+    <span class="field field--inline">
+      <label for="course-status-head">Állapot</label>
+      <select id="course-status-head" name="status">
+        <option value="planned"{% if course.status | string == "planned" %} selected{% endif %}>Tervezett</option>
+        <option value="active"{% if course.status | string == "active" %} selected{% endif %}>Aktív</option>
+        <option value="completed"{% if course.status | string == "completed" %} selected{% endif %}>Teljesített</option>
+        <option value="dropped"{% if course.status | string == "dropped" %} selected{% endif %}>Leadott</option>
+      </select>
+    </span>
+
+    <span class="field field--inline">
+      <label for="course-grade-head">Jegy</label>
+      <select id="course-grade-head" name="grade">
+        <option value=""{% if not course.grade %} selected{% endif %}>—</option>
+        {% for g in [1, 2, 3, 4, 5] %}
+        <option value="{{ g }}"{% if course.grade == g %} selected{% endif %}>{{ g }}</option>
+        {% endfor %}
+      </select>
+    </span>
+
+    <button type="submit" class="btn btn-ghost btn-xs">Mentés</button>
+    {{ course_status_badge(course) }}
+  </form>
+</header>
+
+{# H4 — a fülek sima linkek is: `href` nélkül nem lennének megoszthatók #}
+<nav class="tabs" aria-label="Tárgy fülek">
+  {% for key, label, count in [
+      ("notes", "Jegyzetek", notes | length),
+      ("materials", "Anyagok", materials | length),
+      ("events", "Határidők", events | length),
+      ("repos", "Repók", repos | length)] %}
+  <a class="tab{% if current_tab == key %} is-active{% endif %}"
+     href="/courses/{{ course.id }}?tab={{ key }}"
+     hx-get="/courses/{{ course.id }}/tab/{{ key }}"
+     hx-target="#tab-panel" hx-swap="innerHTML" hx-push-url="true"
+     {% if current_tab == key %}aria-current="page"{% endif %}>
+    {{ label }} <span class="tab-count">({{ count | hu_number }})</span>
+  </a>
+  {% endfor %}
+</nav>
+
+<div id="tab-panel" class="tabpanel">
+  {% if current_tab == "materials" %}
+    {% include "partials/tab_materials.html" %}
+  {% elif current_tab == "events" %}
+    {% include "partials/tab_events.html" %}
+  {% elif current_tab == "repos" %}
+    {% include "partials/tab_repos.html" %}
+  {% else %}
+    {% include "partials/tab_notes.html" %}
+  {% endif %}
+</div>
+{% endblock %}

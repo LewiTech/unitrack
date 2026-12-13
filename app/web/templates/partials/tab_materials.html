@@ -1,0 +1,73 @@
+{% from "macros/material_row.html" import material_row with context %}
+{#
+  Anyagok fül. Típus szerint csoportosított lista (Link / Fájl / Videó),
+  alatta a hozzáadó űrlap, amelynek mezőcsoportját a H14 cseréli.
+#}
+<section class="tabsec" aria-labelledby="tab-materials-title">
+  <h2 class="sr-only" id="tab-materials-title">Anyagok</h2>
+
+  {% if materials %}
+  {% for group, group_title in [("link", "Linkek"), ("file", "Fájlok"), ("video", "Videók")] %}
+  {% set items = materials | selectattr("material_type", "equalto", group) | list %}
+  {% if items %}
+  <h3 class="group-title">{{ group_title }}</h3>
+  <ul class="rowlist" id="material-list-{{ group }}">
+    {% for material in items %}{{ material_row(material, course) }}{% endfor %}
+  </ul>
+  {% endif %}
+  {% endfor %}
+  {% else %}
+  <div class="empty">
+    <p class="empty-title">Nincs rögzített oktatói anyag.</p>
+    <p class="empty-text">Linket, videót vagy letöltött fájlt adhatsz hozzá.</p>
+  </div>
+  {% endif %}
+
+  <form class="card form" id="material-form"
+        method="post" action="/courses/{{ course.id }}/materials"
+        enctype="multipart/form-data"
+        hx-post="/courses/{{ course.id }}/materials"
+        hx-encoding="multipart/form-data"
+        hx-target="#material-form" hx-swap="outerHTML"
+        hx-indicator="#material-busy">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="tab" value="materials">
+
+    <h3 class="form-title">Anyag hozzáadása</h3>
+
+    <fieldset class="field">
+      <legend>Típus</legend>
+      {% for value, label in [("link", "Link"), ("file", "Fájl"), ("video", "Videó")] %}
+      <label class="radio">
+        <input type="radio" name="material_type" value="{{ value }}"
+               {% if loop.first %}checked{% endif %}
+               hx-get="/courses/{{ course.id }}/materials/fields?type={{ value }}"
+               hx-target="#material-fields" hx-swap="innerHTML"> {{ label }}
+      </label>
+      {% endfor %}
+      {#
+        HTMX nélkül a típusváltás egy sima GET újratöltéssel történik
+        ugyanerre az oldalra — a szerver a kapott `material_type`-ból
+        rendereli a megfelelő mezőcsoportot.
+      #}
+      <button type="submit" class="btn btn-ghost btn-xs nojs-switch"
+              formmethod="get" formaction="/courses/{{ course.id }}" formenctype="application/x-www-form-urlencoded">
+        Típus váltása
+      </button>
+    </fieldset>
+
+    <p class="field field--wide">
+      <label for="material-title">Cím <span class="req" aria-hidden="true">*</span></label>
+      <input id="material-title" name="title" type="text" required maxlength="300">
+    </p>
+
+    <div class="form-grid" id="material-fields">
+      {% with material_type = material_type | default("link", true) %}{% include "partials/material_fields.html" %}{% endwith %}
+    </div>
+
+    <div class="form-actions">
+      <span class="spinner htmx-indicator" id="material-busy" aria-hidden="true"></span>
+      <button type="submit" class="btn btn-primary">Anyag hozzáadása</button>
+    </div>
+  </form>
+</section>

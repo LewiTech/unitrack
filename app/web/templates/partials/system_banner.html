@@ -1,0 +1,28 @@
+{#
+  H15 — globális értesítő sáv. A base.html `#system-banner` eleme 60 s-onként
+  újrakéri (`hx-swap="innerHTML"`), ezért ez a fragmens csak a sáv TARTALMA.
+  Ha nincs hiba, üres válasz — a sáv eltűnik, a polling viszont megmarad,
+  így a hiba későbbi megjelenése is látszik navigáció nélkül.
+#}
+{% if system and not system.ok %}
+  {% if system.failed_notes %}
+  <p class="banner banner--warn" role="status">
+    <span class="banner-ico" aria-hidden="true">!</span>
+    {{ system.failed_notes | hu_number }} jegyzet feldolgozása nem sikerült.
+    <a href="/settings#feldolgozasi-hibak">Megnézem →</a>
+  </p>
+  {% endif %}
+  {% if system.degraded_repos %}
+  <p class="banner banner--warn" role="status">
+    <span class="banner-ico" aria-hidden="true">!</span>
+    {{ system.degraded_repos | hu_number }} linkelt repó nem elérhető.
+    <a href="/semesters">Megnézem →</a>
+  </p>
+  {% endif %}
+  {% if system.processing_notes %}
+  <p class="banner banner--muted" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    {{ system.processing_notes | hu_number }} jegyzet feldolgozása még folyamatban.
+  </p>
+  {% endif %}
+{% endif %}
