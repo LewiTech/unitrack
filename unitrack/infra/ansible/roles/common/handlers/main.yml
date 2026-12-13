@@ -1,0 +1,24 @@
+---
+# A kezelo (handler) csak akkor fut, ha a hozza tartozo feladat valoban
+# valtoztatott. Ettol lesz a masodik playbook-futas `changed=0` - ezt a
+# `make idempotency-check` bizonyitja.
+- name: Kernel-parameterek ervenyesitese
+  ansible.builtin.command:
+    cmd: sysctl --system
+  become: true
+  changed_when: false
+  failed_when: false
+
+# A modules-load.d csak ujrainditaskor hat; a `modprobe` most tolti be oket,
+# hogy ne kelljen ujrainditani. A `changed_when: false` azert kell, hogy a
+# masodik playbook-futas is `changed=0` legyen (make idempotency-check).
+- name: Kernelmodulok betoltese
+  ansible.builtin.command:
+    cmd: modprobe {{ item }}
+  loop:
+    - vxlan
+    - br_netfilter
+    - overlay
+  become: true
+  changed_when: false
+  failed_when: false

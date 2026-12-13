@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block page_title %}Keresés{% endblock %}
+
+{% block content %}
+<header class="pagehead">
+  <h1 class="pagetitle">Keresés</h1>
+  <p class="pagemeta">A feltöltött PDF-ek és Markdown fájlok tartalma kereshető.</p>
+</header>
+
+{#
+  H9 — élő keresés. `method="get" action="/search"`: HTMX nélkül a
+  sima beküldés a teljes keresési oldalt kéri le.
+#}
+<form class="searchbar" method="get" action="/search" role="search">
+  <p class="field field--wide">
+    <label class="sr-only" for="search-q">Keresés a jegyzetekben</label>
+    <input id="search-q" name="q" type="search" autofocus
+           value="{{ query | default('', true) }}"
+           placeholder="pl. kubernetes probe"
+           minlength="2"
+           hx-get="/search/results"
+           hx-trigger="keyup changed delay:300ms, search"
+           hx-target="#search-results" hx-swap="innerHTML"
+           hx-indicator="#search-busy">
+  </p>
+  <button type="submit" class="btn btn-primary">Keresés</button>
+  <span class="spinner htmx-indicator" id="search-busy" aria-hidden="true"></span>
+</form>
+
+<section id="search-results" class="panel" aria-live="polite" aria-label="Találatok">
+  {% include "partials/search_results.html" %}
+</section>
+{% endblock %}

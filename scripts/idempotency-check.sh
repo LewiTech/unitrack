@@ -13,23 +13,75 @@ command -v ansible-playbook >/dev/null 2>&1 || {
   exit 1
 }
 
+# A playbook rendszergazdai jogot ker (/etc/sysctl.d, /etc/modules-load.d,
+# /etc/hosts). Az ansible `sudo -n`-nel hiv, ami jelszo nelkul csak ervenyes
+# sudo-idobelyeggel sikerul; e nelkul a futas nem feladat-hibaval, hanem
+# kapcsolati hibaval all le:
+#     Premature end of stream waiting for become success
+#     sudo: a password is required
+# Ezt a `failed_when: false` sem tudja elnyelni, ezert itt ellenorizzuk.
+BECOME_ARGS=()
+if ! sudo -n true 2>/dev/null; then
+  # A `sudo -v` itt NEM eleg: az ansible sajat munkamenetben hiv `sudo -n`-t,
+  # es a sudoers `tty_tickets` beallitasa mellett a mi terminalunk idobelyege
+  # arra nem ervenyes. A `--ask-become-pass` sem jo, mert a playbook kimeneтet
+  # valtozoba gyujtjuk, igy a kerdes nem latszana. Ezert egyszer itt kerjuk be,
+  # es fajlon at adjuk tovabb - a fajl 0600, es a trap torli.
+  PWFILE=$(mktemp)
+  chmod 600 "$PWFILE"
+  trap 'rm -f "$PWFILE"' EXIT INT TERM
+  printf 'A playbook rendszergazdai jogot ker (/etc/sysctl.d, /etc/hosts).\n'
+  printf 'sudo jelszo: '
+  IFS= read -rs SUDO_PW
+  printf '\n'
+  printf '%s\n' "$SUDO_PW" > "$PWFILE"
+  unset SUDO_PW
+  BECOME_ARGS=(--become-password-file "$PWFILE")
+fi
+
 mkdir -p docs/evidence
 cd infra/ansible
 
+# A kimenetet valtozoba gyujtjuk (a changed= szam kesobb kell), de a
+# kilepesi kodot KULON kezeljuk. Korabban itt `| tail -30` allt egy
+# parancsbehelyettesitesben: ha az ansible hibaval lepett ki, a `set -e`
+# megallitotta a szkriptet, a hibauzenet viszont a valtozoban maradt es
+# SOHA nem jelent meg. Egy nemán meghalo ellenorzes rosszabb, mint semmi.
 run_playbook() {
-  ansible-playbook -i inventory/local.yml site.yml 2>&1 | tail -30
+  local out rc
+  set +e
+  out=$(ansible-playbook -i inventory/local.yml site.yml \
+    "${BECOME_ARGS[@]+"${BECOME_ARGS[@]}"}" 2>&1)
+  rc=$?
+  set -e
+  printf '%s' "$out"
+  return $rc
 }
 
 echo "1/2  Elso futas"
-FIRST=$(run_playbook)
+if ! FIRST=$(run_playbook); then
+  printf '%s\n' "$FIRST" | tail -40 >&2
+  echo >&2
+  echo "HIBA: az elso playbook-futas hibaval allt le (a kimenete fent)." >&2
+  echo "  Gyakori ok: a playbook rendszergazdai jogot ker. Probald igy:" >&2
+  echo "    cd infra/ansible && ansible-playbook -i inventory/local.yml site.yml --ask-become-pass" >&2
+  exit 1
+fi
 echo "$FIRST" | tail -5
 
 echo
 echo "2/2  Masodik futas (itt kell a changed=0)"
-SECOND=$(run_playbook)
+if ! SECOND=$(run_playbook); then
+  printf '%s\n' "$SECOND" | tail -40 >&2
+  echo >&2
+  echo "HIBA: a masodik playbook-futas hibaval allt le (a kimenete fent)." >&2
+  exit 1
+fi
 echo "$SECOND" | tail -5
 
 extract_changed() {
+  # `|| true`: ha az ansible kimenete nem tartalmaz `changed=`-t, a grep
+  # 1-et adna, es a `set -e` itt megallitana a szkriptet.
   { printf '%s' "$1" | grep -oE 'changed=[0-9]+' || true; } | head -1 | cut -d= -f2
 }
 FIRST_CHANGED=$(extract_changed "$FIRST")

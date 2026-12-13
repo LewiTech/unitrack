@@ -1,0 +1,87 @@
+{% from "macros/badges.html" import note_status_badge with context %}
+
+{#
+  Jegyzetsor — ez a rendszer legfontosabb HTMX-eleme (H6/H11).
+
+  A `hx-trigger` CSAK a nem végállapotú (`pending`, `processing`) sorokra
+  kerül ki. A végállapotú válaszban (`ready`, `partial`, `failed`,
+  `quarantined`) nincs trigger, ezért a polling önmagát állítja le:
+  nincs WebSocket, nincs végtelen kérés, nincs saját JS.
+#}
+{% macro note_row(note, course) %}
+<tr class="note-row row" id="note-{{ note.id }}"
+    data-testid="note-row" data-status="{{ note.processing_status }}"
+    {% if note.processing_status in ("pending", "processing") %}
+    hx-get="/courses/{{ course.id }}/notes/{{ note.id }}/row"
+    hx-trigger="every 2s" hx-target="this" hx-swap="outerHTML"
+    {% endif %}>
+
+  <td class="cell-thumb" data-label="Előnézet">
+    {% if note.preview_key %}
+    <img class="thumb" src="/api/v1/notes/{{ note.id }}/preview" alt="" width="44" height="58" loading="lazy">
+    {% else %}
+    <span class="thumb thumb--empty" aria-hidden="true">
+      {%- if note.processing_status | string == "quarantined" -%}✕
+      {%- elif note.processing_status in ("pending", "processing") -%}◐
+      {%- else -%}◻{%- endif -%}
+    </span>
+    {% endif %}
+  </td>
+
+  <td data-label="Jegyzet">
+    <span class="row-title">{{ note.title }}</span>
+    <span class="row-sub">{{ note.original_filename }}</span>
+    {% if note.text_excerpt %}
+    <p class="excerpt">„{{ note.text_excerpt | truncate_chars(140) }}”</p>
+    {% endif %}
+  </td>
+
+  <td data-label="Méret">
+    {{ note.size_bytes | filesize }}
+    {% if note.page_count %}<span class="row-sub">{{ note.page_count | hu_number }} oldal</span>{% endif %}
+  </td>
+
+  <td data-label="Feltöltve">
+    {{ note.created_at | hu_datetime }}
+    <span class="row-sub">{{ note.created_at | relative_time }}</span>
+  </td>
+
+  <td data-label="Állapot">
+    {{ note_status_badge(note) }}
+    {% if note.processing_status | string == "failed" %}
+    <p class="hint hint--warn">A feldolgozás nem sikerült. Később automatikusan újrapróbáljuk.</p>
+    {% elif note.processing_status | string == "quarantined" %}
+    <p class="hint hint--danger">A fájlt biztonsági okból blokkoltuk, ezért nem letölthető.</p>
+    {% elif note.processing_status | string == "partial" %}
+    <p class="hint">Előnézet nem készült ehhez a fájlhoz.</p>
+    {% endif %}
+    {% if note.processing_error %}
+    <p class="hint">{{ note.processing_error }}</p>
+    {% endif %}
+  </td>
+
+  <td class="cell-actions" data-label="Műveletek">
+    {% if note.processing_status | string == "failed" %}
+    <form class="inline-form" method="post" action="/notes/{{ note.id }}/reprocess"
+          hx-post="/notes/{{ note.id }}/reprocess"
+          hx-target="closest .note-row" hx-swap="outerHTML">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-secondary btn-xs" data-testid="note-retry">Újrapróbálás</button>
+    </form>
+    {% endif %}
+
+    {% if note.processing_status | string != "quarantined" %}
+    <a class="btn btn-ghost btn-xs" href="/api/v1/notes/{{ note.id }}/file">Letöltés</a>
+    {% endif %}
+
+    <form class="inline-form" method="post" action="/notes/{{ note.id }}"
+          hx-delete="/notes/{{ note.id }}"
+          hx-confirm="Biztosan törlöd? Ez nem visszavonható."
+          hx-target="closest .row" hx-swap="outerHTML swap:200ms">
+      <input type="hidden" name="_method" value="DELETE">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-danger btn-xs">Törlés</button>
+    </form>
+  </td>
+</tr>
+{% endmacro %}

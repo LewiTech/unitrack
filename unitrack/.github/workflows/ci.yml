@@ -1,0 +1,450 @@
+# =============================================================================
+#  CI - minden pushra es minden PR-re lefut.
+#
+#  Ot ellenorzo job, parhuzamosan, plusz egy kapu a vegen:
+#
+#    code        ruff, mypy, 308 teszt valodi Postgres es Redis ellen
+#    migrations  upgrade -> downgrade -> upgrade, maradek nelkul
+#    secrets     gitleaks a TELJES history-n
+#    image       build, nem-root ellenorzes, Trivy, SBOM
+#    config      make check, helm, kubeconform, tofu, ansible, promtool
+#    ci-ok       egyetlen kotelezo statusz az agvedelemhez
+#
+#  Amire figyelni erdemes: a `config` job azt ellenorzi, amit sem a linter,
+#  sem a teszt nem lat - nem letezo Helm-ertekutat, elcsuszott SLO-szamot,
+#  automatikusra allitott prod szinkront.
+# =============================================================================
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  UV_VERSION: "0.9.8"
+
+jobs:
+  # ------------------------------------------------------------------------- #
+  #  Kod: statikus elemzes es tesztek
+  # ------------------------------------------------------------------------- #
+  code:
+    name: Kod (lint, tipusok, tesztek)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: unitrack
+          POSTGRES_PASSWORD: ci-only-not-a-real-secret
+          POSTGRES_DB: unitrack_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U unitrack"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    env:
+      # FIGYELEM: a tests/conftest.py a UNITRACK_TEST_* valtozokat olvassa, es
+      # ezekbol allitja be a UNITRACK_* parjaikat. Ha csak az utobbiakat
+      # adnank meg, a conftest felulirna oket a beegetett alapertelmezessel
+      # (unitrack:unitrack@...), es a tesztek jelszohibaval elhasalnanak.
+      UNITRACK_TEST_DATABASE_URL: postgresql+asyncpg://unitrack:ci-only-not-a-real-secret@localhost:5432/unitrack_test
+      UNITRACK_TEST_REDIS_URL: redis://localhost:6379/15
+      UNITRACK_DATABASE_URL: postgresql+asyncpg://unitrack:ci-only-not-a-real-secret@localhost:5432/unitrack_test
+      UNITRACK_REDIS_URL: redis://localhost:6379/0
+      UNITRACK_SECRET_KEY: ci-only-not-a-real-secret-0123456789abcdef
+      UNITRACK_ENV: test
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Python
+        run: uv python install ${{ env.PYTHON_VERSION }}
+
+      - name: Fuggosegek (lockfile szerint, pontosan)
+        run: uv sync --frozen --all-extras
+
+      - name: ruff
+        run: |
+          uv run ruff check app tests scripts --output-format=github
+          uv run ruff format --check app tests scripts
+
+      - name: mypy --strict
+        run: uv run mypy app
+
+      - name: Tesztek lefedettseggel
+        run: |
+          uv run pytest tests/unit tests/integration \
+            -q --maxfail=1 \
+            --cov=app --cov-report=term-missing --cov-report=xml \
+            --cov-fail-under=70
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 7
+
+  # ------------------------------------------------------------------------- #
+  #  Migraciok: a sema legyen ujraepitheto
+  #
+  #  Nem eleg, hogy az `upgrade` lefut. A `downgrade` utan nem maradhat
+  #  elhagyott Postgres enum tipus, kulonben a sema nem epitheto ujra -
+  #  pontosan ez a hiba fordult elo (docs/ai-usage.md 4. pont).
+  # ------------------------------------------------------------------------- #
+  migrations:
+    name: Migraciok (fel es le)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: unitrack
+          POSTGRES_PASSWORD: ci-only-not-a-real-secret
+          POSTGRES_DB: unitrack_mig
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U unitrack"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    env:
+      UNITRACK_DATABASE_URL: postgresql+asyncpg://unitrack:ci-only-not-a-real-secret@localhost:5432/unitrack_mig
+      UNITRACK_SECRET_KEY: ci-only-not-a-real-secret-0123456789abcdef
+      PGPASSWORD: ci-only-not-a-real-secret
+
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv python install ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen
+
+      - name: Fel
+        run: uv run alembic upgrade head
+
+      - name: A modell es a sema egyezik-e
+        run: uv run alembic check
+
+      - name: Le (a legelejere)
+        run: uv run alembic downgrade base
+
+      - name: Maradt-e elhagyott enum tipus?
+        run: |
+          LEFTOVER=$(psql -h localhost -U unitrack -d unitrack_mig -tAc \
+            "SELECT count(*) FROM pg_type t
+               JOIN pg_namespace n ON n.oid = t.typnamespace
+              WHERE t.typtype = 'e' AND n.nspname = 'public';")
+          echo "Maradek enum tipusok: $LEFTOVER"
+          if [ "$LEFTOVER" != "0" ]; then
+            psql -h localhost -U unitrack -d unitrack_mig -c "\dT+"
+            echo "::error::A downgrade enum tipusokat hagyott hatra - a sema nem epitheto ujra."
+            exit 1
+          fi
+
+      - name: Megint fel (ujraepitheto-e)
+        run: uv run alembic upgrade head
+
+  # ------------------------------------------------------------------------- #
+  #  Titkok: a repoban nem lehet valodi hozzaferesi titok
+  # ------------------------------------------------------------------------- #
+  secrets:
+    name: Titok-szivargas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # a TELJES history, nem csak a kulonbozet
+
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+      - name: Nincs-e commitolva .env vagy megfejtett titok
+        run: |
+          FOUND=0
+          while read -r pattern; do
+            [ -z "$pattern" ] && continue
+            if git ls-files | grep -qE "$pattern"; then
+              echo "::error::Nem commitolhato fajl: $pattern"
+              git ls-files | grep -E "$pattern"
+              FOUND=1
+            fi
+          done <<'PATTERNS'
+          ^\.env$
+          ^\.env\.(local|prod|production)$
+          ^deploy/secrets/.*-secret\.yaml$
+          keys\.txt$
+          \.age$
+          PATTERNS
+          exit $FOUND
+
+      - name: A sablonok csak helyorzot tartalmaznak
+        run: |
+          for file in deploy/secrets/*.template.yaml; do
+            if grep -qE 'REPLACE_ME|CHANGE_ME|<[A-Z_]+>' "$file"; then
+              echo "ok: $file"
+            else
+              echo "::error::$file nem helyorzot tartalmaz - lehet, hogy valodi titok"
+              exit 1
+            fi
+          done
+
+  # ------------------------------------------------------------------------- #
+  #  Image: epitheto, nem root, atvizsgalt, van SBOM-ja
+  # ------------------------------------------------------------------------- #
+  image:
+    name: Konteerkep (build, Trivy, SBOM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: unitrack:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+      - name: Nem rootkent fut-e
+        run: |
+          USER_ID=$(docker run --rm --entrypoint id unitrack:ci -u)
+          echo "UID a konteenerben: $USER_ID"
+          if [ "$USER_ID" = "0" ]; then
+            echo "::error::A konteener rootkent fut."
+            exit 1
+          fi
+
+      - name: Megvannak-e a belepesi pontok a kepben
+        run: |
+          # Nem eleg, hogy a build lefut: a parancsoknak ELERHETONEK kell
+          # lenniuk a PATH-on. Egy rossz helyre telepitett kornyezet csak a
+          # kontener inditasakor derulne ki ("executable file not found").
+          docker run --rm --entrypoint alembic unitrack:ci --version
+          docker run --rm --entrypoint uvicorn unitrack:ci --version
+          docker run --rm --entrypoint python unitrack:ci -c "import app.main; print('api modul ok')"
+          docker run --rm --entrypoint python unitrack:ci -c "import app.worker.main; print('worker modul ok')"
+
+      - name: Trivy (sebezhetosegek)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: unitrack:ci
+          format: sarif
+          output: trivy.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image
+
+      - name: Trivy kapu (CRITICAL megallitja a futast)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: unitrack:ci
+          format: table
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: SBOM (SPDX es CycloneDX)
+        uses: anchore/sbom-action@v0
+        with:
+          image: unitrack:ci
+          format: spdx-json
+          output-file: sbom.spdx.json
+
+      - uses: anchore/sbom-action@v0
+        with:
+          image: unitrack:ci
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.*.json
+          retention-days: 30
+
+      # A postmortem nyitott pontja: ez a lepes mindket korabbi inditasi hibat
+      # megfogta volna (a nem letezo kepcimket es a meghalo kontenert is).
+      - name: Elindul-e a teljes compose-verem
+        run: |
+          cp .env.example .env
+          sed -i 's|^UNITRACK_SECRET_KEY=.*|UNITRACK_SECRET_KEY=ci-only-not-a-real-secret-0123456789ab|' .env
+          sed -i 's|^UNITRACK_S3_ACCESS_KEY=.*|UNITRACK_S3_ACCESS_KEY=ci-access-key|' .env
+          sed -i 's|^UNITRACK_S3_SECRET_KEY=.*|UNITRACK_S3_SECRET_KEY=ci-secret-key|' .env
+          mkdir -p .local
+          printf '%s' '{"identities":[{"name":"unitrack","credentials":[{"accessKey":"ci-access-key","secretKey":"ci-secret-key"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' > .local/s3.json
+          docker compose config --quiet
+          # A compose maga epit (unitrack:dev); a buildx cache miatt gyors.
+          docker compose up -d --wait --wait-timeout 240
+          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors http://localhost:8000/readyz
+          echo
+          docker compose ps
+          docker compose down -v
+
+      - name: Compose-naplok hiba eseten
+        if: failure()
+        run: docker compose logs --tail=80 || true
+
+  # ------------------------------------------------------------------------- #
+  #  Konfiguracio: amit sem a linter, sem a teszt nem lat
+  # ------------------------------------------------------------------------- #
+  config:
+    name: Konfiguracio (helm, tofu, ansible, SLO)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv python install ${{ env.PYTHON_VERSION }}
+      - run: uv sync --frozen --all-extras
+
+      - name: make check (template, helm, tofu, kornyezetek, SLO)
+        run: uv run python scripts/check.py
+
+      - name: A muszerfal ConfigMap friss-e
+        run: uv run python scripts/build_dashboards.py --check
+
+      # --- Helm ---
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+
+      - name: helm lint (mindket kornyezettel)
+        run: |
+          helm lint deploy/helm/unitrack
+          helm lint deploy/helm/unitrack -f deploy/environments/dev/values.yaml
+          helm lint deploy/helm/unitrack -f deploy/environments/prod/values.yaml
+
+      - name: helm template + kubeconform (ervenyes Kubernetes-objektumok?)
+        run: |
+          curl -sSfL -o kubeconform.tar.gz \
+            https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz
+          tar -xzf kubeconform.tar.gz kubeconform
+          for env in dev prod; do
+            echo "--- $env ---"
+            helm template unitrack deploy/helm/unitrack \
+              -f "deploy/environments/$env/values.yaml" \
+              --namespace "unitrack-$env" > "rendered-$env.yaml"
+            ./kubeconform -strict -summary \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              "rendered-$env.yaml"
+          done
+
+      - name: A renderelt objektumok nem tartalmaznak nyers titkot
+        run: |
+          if grep -nE '^\s*(password|secretKey|token):\s*[^$"'"'"'{]' rendered-*.yaml; then
+            echo "::error::Nyers titok a renderelt YAML-ban."
+            exit 1
+          fi
+          echo "ok: minden titok hivatkozas (secretKeyRef / env)"
+
+      # --- OpenTofu ---
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.10.6
+
+      - name: tofu fmt + validate
+        run: |
+          tofu -chdir=infra/tofu fmt -check -diff
+          tofu -chdir=infra/tofu init -backend=false
+          tofu -chdir=infra/tofu validate
+
+      # --- Ansible ---
+      - name: ansible-lint
+        run: |
+          uv tool install ansible-lint --with ansible-core
+          # A playbook SZANDEKOSAN csak beepitett modulokat hasznal: igy nem
+          # kell galaxy-rol kollekciot telepiteni sem a linthez, sem a
+          # futtatashoz.
+          uv tool run ansible-lint infra/ansible/site.yml --format=pep8
+
+      # --- Prometheus ---
+      - name: promtool check + test
+        run: |
+          curl -sSfL -o prometheus.tar.gz \
+            https://github.com/prometheus/prometheus/releases/download/v3.6.0/prometheus-3.6.0.linux-amd64.tar.gz
+          tar -xzf prometheus.tar.gz --strip-components=1 \
+            prometheus-3.6.0.linux-amd64/promtool
+          # A riasztasi szabalyok EGYETLEN forrasbol jonnek: ezt a fajlt agyazza
+          # be a Helm a PrometheusRule-ba, es ezt teszteli a promtool.
+          ./promtool check rules deploy/helm/unitrack/files/alert-rules.yaml
+          ./promtool test rules observability/prometheus/tests/*.yml
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rendered-manifests
+          path: rendered-*.yaml
+          retention-days: 7
+
+  # ------------------------------------------------------------------------- #
+  #  Kapu: egyetlen kotelezo statusz az agvedelemhez
+  # ------------------------------------------------------------------------- #
+  ci-ok:
+    name: CI rendben
+    runs-on: ubuntu-24.04
+    needs: [code, migrations, secrets, image, config]
+    if: always()
+    steps:
+      - name: Minden job sikeres volt?
+        # A kifejezes `env:`-ben van, nem a parancsban: a GitHub Actions
+        # kifejezeseiben a string-literal CSAK egyszeres idezojel lehet
+        # (a " " ervenytelen munkafolyamatot adott), es igy a shell sem
+        # kap interpolalt erteket.
+        env:
+          RESULTS: "${{ join(needs.*.result, ' ') }}"
+        run: |
+          echo "Eredmenyek: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A CI elhasalt ($RESULTS)"
+              exit 1
+            fi
+          done
+          echo "A CI zold."

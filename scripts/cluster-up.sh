@@ -74,7 +74,7 @@ LOW=0
 #  A VXLAN-modul csak a flannel ALAPERTELMEZETT modjahoz kell. Ha a
 #  konfiguracio mas hatteret valaszt (host-gw), a kovetelmeny nem all fenn -
 #  ezert a konfiguraciobol olvassuk ki, mit kell egyaltalan ellenoriznunk.
-FLANNEL_BACKEND=$(grep -o -- '--flannel-backend=[a-z-]*' "$ENV_DIR/variables.tf" \
+FLANNEL_BACKEND=$({ grep -o -- '--flannel-backend=[a-z-]*' "$ENV_DIR/variables.tf" || true; } \
   | head -1 | cut -d= -f2)
 if [ -n "$FLANNEL_BACKEND" ] && [ "$FLANNEL_BACKEND" != "vxlan" ]; then
   echo "  [ok] flannel-backend=${FLANNEL_BACKEND} - VXLAN-modul nem szukseges"

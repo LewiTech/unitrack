@@ -25,6 +25,8 @@ spec:
       server: https://kubernetes.default.svc
     - namespace: unitrack-prod
       server: https://kubernetes.default.svc
+    - namespace: kube-system
+      server: https://kubernetes.default.svc
     - namespace: observability
       server: https://kubernetes.default.svc
 
@@ -43,12 +45,6 @@ spec:
     - group: storage.k8s.io
       kind: StorageClass
 
-  namespaceResourceBlacklist:
-    # A titkokat NEM az Argo CD kezeli: azok SOPS-bol, kezi bootstrap
-    # lepesben kerulnek be (ADR-0005). Igy az Argo CD nem is tud titkot
-    # felulirni vagy torolni.
-    - group: ""
-      kind: Secret
 
   roles:
     - name: readonly

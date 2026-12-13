@@ -1,0 +1,12 @@
+---
+tools_required:
+  - {name: k3d, purpose: helyi Kubernetes klaszter}
+  - {name: kubectl, purpose: klaszter-muveletek}
+  - {name: helm, purpose: az alkalmazas csomagolasa}
+  - {name: tofu, purpose: infrastruktura mint kod}
+  - {name: sops, purpose: titkositott titkok}
+  - {name: trivy, purpose: serulekenysegvizsgalat}
+  - {name: syft, purpose: SBOM eloallitas}
+  - {name: cosign, purpose: artifact alairas}
+  - {name: gitleaks, purpose: titok-szivargas vizsgalat}
+  - {name: k6, purpose: terhelesvizsgalat}

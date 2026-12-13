@@ -7,7 +7,7 @@ variable "cluster_name" {
 variable "agent_count" {
   description = "Munkas node-ok szama a vezerlo mellett"
   type        = number
-  default     = 1
+  default     = 0
 }
 
 variable "http_port" {
@@ -53,6 +53,5 @@ variable "k3s_args" {
   # vannak, igy ez eleg, es semmilyen kernelmodult nem igenyel.
   default = [
     "--disable-network-policy@server:*",
-    "--flannel-backend=host-gw@server:*",
   ]
 }

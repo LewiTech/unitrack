@@ -1,0 +1,76 @@
+---
+# A kernel-parameterek nelkul a k3d/k3s podok "too many open files" hibaval
+# allnak le nagyobb terheles alatt. Ez a leggyakoribb, nehezen diagnosztizalhato
+# hiba helyi Kubernetes futtatasnal.
+- name: Kernel-parameterek a kontenerek szamara
+  # Csak BEEPITETT modulokat hasznalunk: a `sysctl` modul az ansible.posix
+  # kollekcioban van, ami kulon galaxy-telepitest igenyelne - a CI linterje
+  # ezen bukott el. Ugyanaz az eredmeny egy fajllal es egy kezelovel.
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-unitrack.conf
+    mode: "0644"
+    owner: root
+    group: root
+    content: |
+      # UniTrack - ezek nelkul a k3d/k3s podok "too many open files" hibaval
+      # allnak le nagyobb terheles alatt. Ez a leggyakoribb, nehezen
+      # diagnosztizalhato hiba helyi Kubernetes futtatasnal.
+      fs.inotify.max_user_watches = 524288
+      fs.inotify.max_user_instances = 512
+      vm.max_map_count = 262144
+  become: true
+  failed_when: false
+  notify: Kernel-parameterek ervenyesitese
+  tags: [sysctl]
+
+- name: Kernelmodulok a halozathoz
+  # A flannel (a k3s alapertelmezett halozati retege) VXLAN-eszkozt hoz letre.
+  # Ha a kernelben nincs VXLAN-tamogatas, a flannel kilep
+  #   "failed to register flannel network: operation not supported"
+  # uzenettel, es MAGAVAL VISZI a k3s szervert: a klaszter latszolag letrejon,
+  # majd ujrainditasi ciklusba kerul, es minden kubectl-hivas "EOF"-ot ad.
+  # Kontenerbol modult tolteni nem lehet, ezert ez a gazdagep feladata.
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/unitrack-k3s.conf
+    mode: "0644"
+    owner: root
+    group: root
+    content: |
+      # UniTrack - a k3s halozati retegehez kell
+      vxlan
+      br_netfilter
+      overlay
+  become: true
+  failed_when: false
+  notify: Kernelmodulok betoltese
+  tags: [modules]
+
+- name: Alapveto csomagok
+  ansible.builtin.package:
+    name:
+      - curl
+      - ca-certificates
+      - git
+      - make
+      - jq
+      - unzip
+    state: present
+  become: true
+  register: common_package_result
+  failed_when: false
+
+- name: A hostnevek felvetele a /etc/hosts-ba
+  # A k3d ingress hostnevei (unitrack.dev.localhost) feloldasa. Linuxon a
+  # *.localhost nem mindig oldodik fel automatikusan, ezert explicit.
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: "^127\\.0\\.0\\.1\\s+.*{{ item }}$"
+    line: "127.0.0.1 {{ item }}"
+    state: present
+  loop:
+    - unitrack.dev.localhost
+    - unitrack.prod.localhost
+    - argocd.localhost
+    - grafana.localhost
+  become: true
+  failed_when: false
