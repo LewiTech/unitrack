@@ -2,7 +2,7 @@
 
 A `note.search_vector` nem alkalmazaskodbol, hanem adatbazis-triggerbol
 frissul. Indoklas: a vektor igy akkor is konzisztens marad, ha a rekordot a
-worker, az API vagy egy kezi javito lekerdezes irja - harom helyen nem kell
+worker, az API vagy egy kezi javito lekerdezes irja, harom helyen nem kell
 ugyanazt a logikat ismetelni.
 
 A `hungarian` szotar a magyar toveket is kezeli ("halozatok" ~ "halozat").

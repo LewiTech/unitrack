@@ -2,7 +2,7 @@
 
 Minden beallitas `UNITRACK_` prefixszel olvasodik be, igy a kontenerben es a
 Kubernetesben ugyanaz a nevkonvencio ervenyes. A titkok `SecretStr` tipusuak,
-hogy a naplokban es a hibakovetesben ne jelenjenek meg vegul.
+hogy a naplokban es a hibakovetesben ne jelenjenek meg.
 """
 
 from __future__ import annotations

@@ -5,7 +5,7 @@ A sema az `docs/architecture.md` "Adatmodell" szakaszat koveti. Ket tudatos elte
 * a `user` tabla neve `app_user`, mert a `user` a PostgreSQL fenntartott szava
   es idezojelezve minden kezi lekerdezesben hibalehetoseg;
 * a MIME-felismeres sajat magic-byte vizsgalattal tortenik (`app/services/files.py`),
-  nem `libmagic`-kel, igy nincs rendszerszintu konyvtarfuggoseg a kontenerkepben.
+  nem `libmagic`-kel, igy nincs rendszerszintu konyvtarfuggoseg a kontenerben.
 
 """
 

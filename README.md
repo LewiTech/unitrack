@@ -3,7 +3,7 @@
 Egyetemi tanulmánykövető: szemeszterek, tantárgyak, saját jegyzetek, oktatói
 anyagok, vizsgaidőpontok, git-repók.
 
-*Felhő és DevOps — egyéni projektmunka.*
+*Felhő és DevOps projektmunka
 
 ```
                     ┌──────────────────────────────────┐
@@ -23,7 +23,7 @@ Egy konténerkép, két futtatási mód. Miért éppen így:
 ## Indulás
 
 Kell hozzá: **Docker**, **make**, **git**. Az alkalmazás futtatásához más nem
-kell — a tesztekhez és a linterekhez viszont **[uv](https://docs.astral.sh/uv/)**
+kell, a tesztekhez és a linterekhez viszont **[uv](https://docs.astral.sh/uv/)**
 is (a `make bootstrap` ezzel készíti el a `.venv`-et).
 
 ```bash
@@ -33,20 +33,20 @@ curl -LsSf https://astral.sh/uv/install.sh | sh    # ha még nincs
 ```bash
 make bootstrap     # .env létrehozása, jelszó generálása
 make up            # a teljes stack elindul
-make smoke         # füstteszt: valóban kiszolgál-e
+make smoke         # smoketest: valóban kiszolgál-e
 ```
 
 Az alkalmazás: **http://localhost:8000**
 
 ### Belépés
 
-A fiók az **adatbázisban** van, nem a `.env`-ben — a `make up` hozza létre a
+A fiók az **adatbázisban** van, nem a `.env`-ben, a `make up` hozza létre a
 `.env` jelszó-hashéből.
 
 | | |
 |---|---|
 | e-mail | `UNITRACK_OWNER_EMAIL` a `.env`-ben (alapértelmezés: `hallgato@example.test`) |
-| jelszó | a `make bootstrap` **egyszer** kiírja — jegyezd fel |
+| jelszó | a `make bootstrap` **egyszer** kiírja |
 
 Ha lemaradtál róla, vagy a bootstrap nem tudott jelszót generálni:
 
@@ -68,7 +68,7 @@ konténerek hibaüzenetét.
 | `Hianyzik a .local/s3.json` | ugyanaz | `make bootstrap` |
 | a `migrate` elhasal: `password authentication failed` | az adatbázis-kötet egy **korábbi** jelszóval inicializálódott — a Postgres a `POSTGRES_PASSWORD`-öt csak az *első* induláskor veszi át | `docker compose down -v && make up` (a kötetben nincs adat, amíg a migráció nem futott) |
 | `port is already allocated` | foglalt port a gépeden | állítsd át a `.env`-ben: `API_PORT`, `POSTGRES_PORT`, `REDIS_PORT`, `S3_PORT` |
-| `pull access denied` / `manifest unknown` | a felső adatfolyam visszavont egy képcímkét | `make pin-images`, majd nézd meg a [postmortem](docs/postmortem.md)ot |
+| `pull access denied` / `manifest unknown` | a felső adatfolyam visszavont egy képcímkét | `make pin-images` |
 | `make test` elhasal: `az alembic downgrade base elbukott` | nem fut a stack, vagy nincs teszt-adatbázis | `make up`, utána `make test` (a teszt-adatbázis magától elkészül) |
 
 Teljes újrakezdés (**minden adatot eldob**):
@@ -89,11 +89,7 @@ make observability-open
 
 A `make cluster-up` utolsó lépése az **Argo CD bootstrap**: két erőforrást
 alkalmaz kézzel (az AppProjectet és a gyökér Applicationt), onnantól minden a
-Gitből jön. Ez a GitOps határa.
-
-> **Előbb írd át az `OWNER` helyőrzőt** a saját GitHub-felhasználónevedre,
-> különben az Argo CD nem tudja klónozni a repót (a `cluster-up` szól, ha
-> elmaradt). A parancs a [COMMITS.md](COMMITS.md) végén van.
+Gitből jön.
 
 Innentől a telepítés a Gitből megy: az Argo CD szinkronizál. A **dev**
 automatikusan, a **prod kézi jóváhagyással**.
@@ -125,11 +121,10 @@ make verify        # minden, tiszta klónból
 
 Az integrációs tesztek **valódi** Postgres, Redis és objektumtár ellen futnak,
 a `make up` által indított vermet használva. Saját adatbázist kapnak
-(`unitrack_test`), hogy a fejlesztői adatokat ne töröljék — ezt a
+(`unitrack_test`), hogy a fejlesztői adatokat ne töröljék, ezt a
 `scripts/test-db.sh` készíti elő automatikusan.
 
-A `make check` olyan hibákat fog meg, amiket sem a linter, sem a teszt nem lát
-— például nem létező Helm-értékutat, amire a `helm template` csak üres
+A `make check` olyan hibákat fog meg, amiket sem a linter, sem a teszt nem lát, például nem létező Helm-értékutat, amire a `helm template` csak üres
 stringet renderel, hiba nélkül.
 
 ## Megbízhatóság
@@ -141,7 +136,7 @@ make rollback      # verzióváltás visszavonása
 make backup && make restore FILE=...
 ```
 
-Mindegyik `docs/evidence/` alá írja, mi történt.
+Mindegyik `docs/evidence/` alátámasztja mi történt.
 
 ## Felépítés
 

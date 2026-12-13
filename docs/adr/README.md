@@ -1,7 +1,5 @@
 # Architektúra-döntések (ADR)
 
-Hét döntés, amit érdemes megindokolni. Mindegyik ugyanazt a három kérdést
-válaszolja meg: **mi a helyzet, mit döntöttünk, mit adtunk fel érte.**
 
 | # | Döntés |
 |---|---|
