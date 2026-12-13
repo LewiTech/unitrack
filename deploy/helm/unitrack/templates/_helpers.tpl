@@ -25,6 +25,11 @@
 {{- end -}}
 {{- end -}}
 
+{{/* FIGYELEM: ez CIMKEERTEKKENT is hasznalodik (app.kubernetes.io/version),
+     ahol a `:` ERVENYTELEN. A `sha256:` eloteg levagasa nem kozmetika:
+     nelkule a telepites ezzel bukik el:
+       Job.batch "unitrack-migrate-1" is invalid: metadata.labels:
+       Invalid value: "sha256:a160ef4e2292" */}}
 {{- define "unitrack.release" -}}
 {{- if .Values.image.digest -}}
 {{- .Values.image.digest | trimPrefix "sha256:" | trunc 12 -}}
@@ -73,7 +78,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - name: UNITRACK_DEBUG
   value: {{ .Values.config.debug | quote }}
 - name: UNITRACK_MAX_UPLOAD_BYTES
-  value: {{ .Values.config.maxUploadBytes | quote }}
+  # `int64` NELKUL a Helm a nagy szamokat float64-kent kezeli es
+  # tudomanyos jelolesben irja ki: 26214400 -> "2.62144e+07".
+  # A pydantic ezt nem tudja egessze alakitani, es a migracio elbukik:
+  #   max_upload_bytes: Input should be a valid integer,
+  #   unable to parse string as an integer [input_value='2.62144e+07']
+  value: {{ .Values.config.maxUploadBytes | int64 | quote }}
 - name: UNITRACK_REDIS_URL
   value: {{ printf "redis://%s-redis:6379/0" (include "unitrack.fullname" .) | quote }}
 - name: UNITRACK_S3_ENDPOINT_URL
@@ -83,11 +93,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - name: UNITRACK_GITHUB_API_URL
   value: {{ .Values.config.githubApiUrl | quote }}
 - name: UNITRACK_GITHUB_SYNC_INTERVAL_MINUTES
-  value: {{ .Values.config.githubSyncIntervalMinutes | quote }}
+  value: {{ .Values.config.githubSyncIntervalMinutes | int64 | quote }}
 - name: UNITRACK_SLO_LATENCY_TARGET_MS
-  value: {{ .Values.config.sloLatencyTargetMs | quote }}
+  value: {{ .Values.config.sloLatencyTargetMs | int64 | quote }}
 - name: UNITRACK_NOTE_PROCESSING_TARGET_SECONDS
-  value: {{ .Values.config.noteProcessingTargetSeconds | quote }}
+  value: {{ .Values.config.noteProcessingTargetSeconds | int64 | quote }}
 - name: UNITRACK_FAULT_INJECT
   value: {{ .Values.config.faultInject | quote }}
 {{- range $field, $key := .Values.secrets.keys }}

@@ -21,7 +21,7 @@ metadata:
     # A kiadas visszavezetheto a forrasra - ez a rollback bizonyitekanak alapja.
     unitrack.io/release: {{ include "unitrack.release" . | quote }}
 spec:
-  replicas: {{ .Values.api.replicaCount }}
+  replicas: {{ .Values.api.replicaCount | int64 }}
   revisionHistoryLimit: 5
   strategy:
     type: RollingUpdate

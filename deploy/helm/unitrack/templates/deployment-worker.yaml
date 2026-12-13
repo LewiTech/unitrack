@@ -15,7 +15,7 @@ metadata:
     {{- include "unitrack.labels" . | nindent 4 }}
     app.kubernetes.io/component: worker
 spec:
-  replicas: {{ .Values.worker.replicaCount }}
+  replicas: {{ .Values.worker.replicaCount | int64 }}
   revisionHistoryLimit: 5
   strategy:
     # A worker peldanyok fuggetlenek, de egyszerre ne alljon le mind:
@@ -42,7 +42,7 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds | int64 }}
       containers:
         - name: worker
           image: {{ include "unitrack.imageRef" . }}

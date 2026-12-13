@@ -29,7 +29,7 @@ spec:
   clusterIP: None
   ports:
     - name: metrics
-      port: {{ .Values.service.metricsPort }}
+      port: {{ .Values.service.metricsPort | int64 }}
       targetPort: metrics
   selector:
     {{- include "unitrack.selectorLabels" . | nindent 4 }}

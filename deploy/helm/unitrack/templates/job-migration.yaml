@@ -21,8 +21,8 @@ metadata:
     # megvizsgalhato marad.
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
-  backoffLimit: {{ .Values.migration.backoffLimit }}
-  activeDeadlineSeconds: {{ .Values.migration.activeDeadlineSeconds }}
+  backoffLimit: {{ .Values.migration.backoffLimit | int64 }}
+  activeDeadlineSeconds: {{ .Values.migration.activeDeadlineSeconds | int64 }}
   template:
     metadata:
       labels:
