@@ -46,7 +46,7 @@ loki:
 
     compactor:
       retention_enabled: true
-      delete_request_store: filesystem
+      working_directory: /data/loki/compactor
 
   resources:
     requests: { cpu: 100m, memory: 256Mi }
