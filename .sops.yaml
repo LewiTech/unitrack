@@ -16,4 +16,4 @@ creation_rules:
   - path_regex: deploy/secrets/.*\.enc\.ya?ml$
     encrypted_regex: "^(data|stringData)$"
     age: >-
-      age1CHANGEMEreplaceWithYourOwnPublicKeyFromTheSecretsInitScript000000
+      age1ryt4eczhgedcf32d7g92g48rgk2wsjr6rayfnjhh6hfhzhlmnqvql5sllj

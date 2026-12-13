@@ -13,12 +13,18 @@ coverage.xml
 dist/
 build/
 
-# Kornyezet es titkok
+# Kornyezet es titkok  (a .enc.yaml szandekosan NEM ignoralt: titkositott)
 .env
 .env.local
 *.pem
 *.key
 !deploy/secrets/*.enc.yaml
+
+# ... KIVEVE a secrets-init koztes fajljat: az NYERS titkot tartalmaz, es
+# csak azert van a deploy/secrets/ alatt, mert a SOPS a creation_rules-t a
+# bemeneti fajl utvonalara illeszti. A trap torli, de ha a szkript valahogy
+# megis megszakadna, ez a sor vedi meg a repot.
+deploy/secrets/.secrets-init-*.enc.yaml
 age.key
 age-key.txt
 
@@ -51,6 +57,6 @@ test-results/
 !.vscode/extensions.json
 .DS_Store
 
-# A bootstrap altal generalt helyi konfiguracio
+# A bootstrap altal generalt helyi konfiguracio (hozzaferesi kulcsokat tartalmaz)
 .local/
 dump.rdb

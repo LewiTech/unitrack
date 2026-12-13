@@ -30,7 +30,7 @@ SECOND=$(run_playbook)
 echo "$SECOND" | tail -5
 
 extract_changed() {
-  printf '%s' "$1" | grep -oE 'changed=[0-9]+' | head -1 | cut -d= -f2
+  { printf '%s' "$1" | grep -oE 'changed=[0-9]+' || true; } | head -1 | cut -d= -f2
 }
 FIRST_CHANGED=$(extract_changed "$FIRST")
 SECOND_CHANGED=$(extract_changed "$SECOND")

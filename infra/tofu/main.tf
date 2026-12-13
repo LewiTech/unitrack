@@ -46,6 +46,7 @@ resource "null_resource" "cluster" {
     agents      = var.agent_count
     k3s_version = var.k3s_version
     ports       = "${var.http_port}"
+    k3s_args    = join(",", var.k3s_args)
   }
 
   provisioner "local-exec" {
@@ -58,11 +59,29 @@ resource "null_resource" "cluster" {
           --agents ${var.agent_count} \
           --image rancher/k3s:${var.k3s_version} \
           --port '${var.http_port}:80@loadbalancer' \
+          ${join(" ", [for arg in var.k3s_args : "--k3s-arg '${arg}'"])} \
           --wait --timeout 300s
       fi
       k3d kubeconfig write ${var.cluster_name} --output '${local.kubeconfig}'
       chmod 600 '${local.kubeconfig}'
-      KUBECONFIG='${local.kubeconfig}' kubectl wait --for=condition=Ready nodes --all --timeout=180s
+      export KUBECONFIG='${local.kubeconfig}'
+
+      # A k3d mar akkor "created successfully"-t jelent, amikor az API-kiszolgalo
+      # meg nem szolgal ki kereseket. A `kubectl wait` elobb API-felderitest vegez,
+      # es ha AZ nem megy, azonnal hibara fut - a --timeout nem vedi meg:
+      #   couldn't get current server API group list: the server is currently
+      #   unable to handle the request
+      # Ezert eloszor megvarjuk, hogy az API valaszoljon.
+      echo "Varakozas az API kiszolgalora..."
+      for _ in $(seq 1 60); do
+        if kubectl get --raw /readyz >/dev/null 2>&1; then
+          break
+        fi
+        sleep 3
+      done
+      kubectl get --raw /readyz >/dev/null
+
+      kubectl wait --for=condition=Ready nodes --all --timeout=180s
     SCRIPT
   }
 
@@ -82,10 +101,27 @@ resource "null_resource" "metrics_server" {
     command = <<-SCRIPT
       set -eu
       export KUBECONFIG='${local.kubeconfig}'
-      kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml
-      kubectl -n kube-system patch deployment metrics-server --type=json \
-        -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]' || true
-      kubectl -n kube-system rollout status deployment/metrics-server --timeout=180s
+
+      # EZ A LEPES EGESZE SZANDEKOSAN NEM FATALIS. A metrics-server kenyelmi
+      # funkcio (`kubectl top`); semmi nem epul ra - HPA nincs a chartban, az
+      # Argo CD es az alkalmazas fuggetlen tole. Ezert MINDEN parancsa a
+      # fuggvenyben van: `if`-feltetelben a shell nem all meg az elso hibanal.
+      install_metrics_server() {
+        kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml || return 1
+        kubectl -n kube-system patch deployment metrics-server --type=json \
+          -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]' || true
+        kubectl -n kube-system rollout status deployment/metrics-server --timeout=120s || return 1
+      }
+
+      if install_metrics_server; then
+        echo "metrics-server: kesz"
+      else
+        echo "FIGYELEM: a metrics-server nem allt fel. A telepites megy tovabb;"
+        echo "  csak a 'kubectl top' nem fog mukodni, mas semmi."
+        echo "  Ha az ok 'Unable to connect to the server', a klaszter allapota:"
+        echo "    docker ps -a | grep k3d-"
+        echo "    docker logs k3d-${var.cluster_name}-server-0 --tail 50"
+      fi
     SCRIPT
   }
 }

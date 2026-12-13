@@ -14,7 +14,6 @@ x-app-env: &app-env
   UNITRACK_RELEASE: ${UNITRACK_RELEASE:-dev}
   UNITRACK_SECRET_KEY: ${UNITRACK_SECRET_KEY:?a .env fajlban allitsd be}
   UNITRACK_OWNER_EMAIL: ${UNITRACK_OWNER_EMAIL:-hallgato@example.test}
-  UNITRACK_OWNER_PASSWORD_HASH: ${UNITRACK_OWNER_PASSWORD_HASH:-}
   UNITRACK_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-unitrack}:${POSTGRES_PASSWORD:?a .env fajlban allitsd be}@postgres:5432/${POSTGRES_DB:-unitrack}
   UNITRACK_REDIS_URL: redis://redis:6379/0
   UNITRACK_S3_ENDPOINT_URL: http://objectstore:9000
