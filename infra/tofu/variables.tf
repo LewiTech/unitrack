@@ -25,5 +25,34 @@ variable "k3s_version" {
 variable "argocd_version" {
   description = "Az Argo CD Helm chart valtozata"
   type        = string
-  default     = "8.5.11"
+  default     = "10.20.9"
+}
+
+variable "k3s_args" {
+  description = "Extra k3s szerver-kapcsolok"
+  type        = list(string)
+
+  # A beepitett halozati szabaly-vezerlo (kube-router) KIKAPCSOLVA.
+  #
+  # Miert: a vezerlo iptables-szabalyokat szur be, amihez az `xt_comment`
+  # kernelmodul kell. Ha az hianyzik (ujabb kerneleken gyakori), a vezerlo
+  # PANICKEL, es magaval viszi a teljes k3s szervert - a klaszter
+  # vegtelen ujrainditasi ciklusba kerul:
+  #
+  #   network_policy_controller.go:407] Failed to run iptables command
+  #   Warning: Extension comment revision 0 not supported, missing kernel module?
+  #   panic: ...
+  #
+  # A chart NEM hasznal NetworkPolicy-t, igy a vezerlo semmit nem szolgal ki.
+  # Ha valakinek megis kell, ket lehetosege van:
+  #   * `sudo modprobe xt_comment` a gazdagepen, es ezt a kapcsolot kivenni,
+  #   * vagy egy valodi CNI-t telepiteni (Calico, Cilium) a k3d-be.
+  # A flannel alapertelmezett modja VXLAN-eszkozt hoz letre; ha a kernelben
+  # nincs VXLAN-tamogatas, a flannel kilep es magaval viszi a k3s szervert.
+  # A host-gw sima utvonalakat hasznal - a k3d node-ok egy Docker-halozaton
+  # vannak, igy ez eleg, es semmilyen kernelmodult nem igenyel.
+  default = [
+    "--disable-network-policy@server:*",
+    "--flannel-backend=host-gw@server:*",
+  ]
 }
