@@ -92,7 +92,7 @@ jobs:
           sbom: true
 
       - name: cosign telepitese
-        uses: sigstore/cosign-installer@v4
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: A kep alairasa (keyless, OIDC)
         run: |
@@ -133,7 +133,7 @@ jobs:
           DIGEST: ${{ steps.push.outputs.digest }}
 
       - name: Trivy - kapu a kiadas elott
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}
           format: table

@@ -241,7 +241,7 @@ jobs:
           docker run --rm --entrypoint python unitrack:ci -c "import app.worker.main; print('worker modul ok')"
 
       - name: Trivy (sebezhetosegek)
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: unitrack:ci
           format: sarif
@@ -256,7 +256,7 @@ jobs:
           category: trivy-image
 
       - name: Trivy kapu (CRITICAL megallitja a futast)
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: unitrack:ci
           format: table
