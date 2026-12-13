@@ -1,0 +1,57 @@
+# =============================================================================
+#  dev kornyezet: AUTOMATIKUS szinkronizalas
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: unitrack-dev
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    # Telepitesi sorrend: a megfigyelhetosegi stack (CRD-k) elobb kell.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: unitrack
+  # Tobb-forrasu alkalmazas: a chart es az ertekfajl ugyanabbol a repobol
+  # jon, de kulon forraskent - igy a `$values` hivatkozas ervenyes, es az
+  # ertekfajl utja a repo gyokerehez kepest adhato meg.
+  sources:
+    - repoURL: https://github.com/LewiTech/unitrack.git
+      targetRevision: main
+      path: deploy/helm/unitrack
+      helm:
+        releaseName: unitrack
+        valueFiles:
+          - $values/deploy/environments/dev/values.yaml
+    - repoURL: https://github.com/LewiTech/unitrack.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: unitrack-dev
+  revisionHistoryLimit: 10
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+      - PruneLast=true
+      # A migracios Job minden kiadasnal uj nevet kap (Release.Revision),
+      # ezert a regieket takaritani kell.
+      - RespectIgnoreDifferences=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 20s
+        factor: 2
+        maxDuration: 5m
+  ignoreDifferences:
+    # A replikaszamot az ertekfajl rogziti: ez nem elteres a kivant allapottol.
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
