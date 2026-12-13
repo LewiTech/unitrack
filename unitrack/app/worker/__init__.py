@@ -1,0 +1,1 @@
+"""Aszinkron feldolgozo worker (arq)."""

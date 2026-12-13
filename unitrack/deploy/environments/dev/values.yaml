@@ -1,0 +1,82 @@
+# =============================================================================
+#  dev kornyezet
+#
+#  Cel: gyors visszacsatolas. Az Argo CD automatikusan szinkronizal a `main`
+#  agrol, tehat ide minden osszefuzott valtozas azonnal kikerul.
+#
+#  Amiben kulonbozik a prodtol (es miert):
+#   * egy replika, kisebb eroforraskeret  -> a k3d klaszter kapacitasa veges;
+#   * DEBUG naplozas, ember-olvashato nelkul (json marad a Loki miatt);
+#   * `readinessMode: core` -> az objektumtar kiesese alatt az app olvashato marad,
+#     igy a fejlesztes nem all meg;
+#   * tag alapu telepites -> a CI minden `main` commitra uj tagot ir ide.
+# =============================================================================
+
+environment: dev
+
+image:
+  repository: ghcr.io/OWNER/unitrack
+  # Ezt a sort a CI irja at minden sikeres `main` build utan (GitOps).
+  tag: "dev-latest"
+  pullPolicy: Always
+
+api:
+  replicaCount: 1
+  readinessMode: core
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+
+worker:
+  replicaCount: 1
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {cpu: 1, memory: 768Mi}
+
+config:
+  logLevel: DEBUG
+  logFormat: json
+  debug: false
+  # Gyakoribb szinkron: a fejlesztes alatt hamarabb latszik az eredmeny.
+  githubSyncIntervalMinutes: 60
+  faultInject: ""
+
+secrets:
+  existingSecret: unitrack-app
+
+ingress:
+  enabled: true
+  className: traefik
+  host: unitrack.dev.localhost
+  tls:
+    enabled: false
+
+resourceQuota:
+  enabled: true
+  requestsCpu: "1"
+  requestsMemory: 2Gi
+  limitsCpu: "3"
+  limitsMemory: 4Gi
+  pods: "15"
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+  prometheusRule:
+    enabled: true
+
+postgresql:
+  enabled: true
+  storage: 1Gi
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+
+redis:
+  enabled: true
+
+objectstore:
+  enabled: true
+  storage: 2Gi
+

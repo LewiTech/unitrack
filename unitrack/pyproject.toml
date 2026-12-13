@@ -1,0 +1,108 @@
+[project]
+name = "unitrack"
+version = "0.1.0"
+description = "Egyetemi tanulmanykoveto - Felho es DevOps egyeni projektmunka"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.118",
+    "uvicorn[standard]>=0.37",
+    "jinja2>=3.1.6",
+    "python-multipart>=0.0.20",
+    "sqlalchemy[asyncio]>=2.0.40",
+    "asyncpg>=0.30",
+    "alembic>=1.16",
+    "pydantic>=2.11",
+    "pydantic-settings>=2.9",
+    "arq>=0.26",
+    "redis>=5.2",
+    "boto3>=1.40",
+    "httpx>=0.28",
+    "prometheus-client>=0.23",
+    "structlog>=25.2",
+    "pypdf>=5.4",
+    "pillow>=11.2",
+    "icalendar>=6.1",
+    "argon2-cffi>=23.1",
+    "itsdangerous>=2.2",
+    "anyio>=4.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.26",
+    "pytest-cov>=6.1",
+    "moto[server]>=5.1",
+    "flask>=3.1",
+    "flask-cors>=5.0",
+    "ruff>=0.14",
+    "mypy>=1.15",
+    "types-boto3>=1.40",
+    # A scripts/check.py es a build_dashboards.py hasznalja. Korabban csak
+    # tranzitívan (pyyaml), illetve sehogy (python-hcl2) kerult be - tiszta
+    # gepen a `make check` ezert elhasalt.
+    "pyyaml>=6.0",
+    "python-hcl2>=7.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W",      # pycodestyle, pyflakes
+    "I",                 # isort
+    "UP",                # pyupgrade
+    "B",                 # bugbear
+    "C4",                # comprehensions
+    "SIM",               # simplify
+    "ASYNC",             # async hibak
+    "S",                 # bandit: biztonsagi minta-ellenorzes
+    "RUF",
+]
+ignore = ["S101", "B008"]   # assert tesztekben; FastAPI Depends alapertelmezes
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501"]
+"app/worker/tasks.py" = ["S311"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+exclude = ["migrations/"]
+
+[[tool.mypy.overrides]]
+module = ["arq.*", "icalendar.*", "pypdf.*", "moto.*"]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = [
+    "unit: kulso szolgaltatas nelkul fut",
+    "integration: valodi Postgres/Redis/S3 szukseges",
+]
+filterwarnings = ["error::DeprecationWarning:app.*"]
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["app/worker/main.py", "app/__main__.py"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "@abstractmethod"]

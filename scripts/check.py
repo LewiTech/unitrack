@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Statikus ellenorzesek, amiket nem fed le sem a teszt, sem a linter.
 
-Egyetlen szkript, ot ellenorzessel. Mindegyik olyan hibat fog meg, ami
+Egyetlen szkript, hat ellenorzessel. Mindegyik olyan hibat fog meg, ami
 kulonben CSENDBEN maradna, es csak futas kozben derulne ki:
 
   templates  - elirt Jinja makronev vagy hianyzo teszthorgony
@@ -9,6 +9,7 @@ kulonben CSENDBEN maradna, es csak futas kozben derulne ki:
   tofu       - nem ertelmezheto HCL
   envs       - a ket kornyezet valoban elkulonitett-e
   slo        - az SLO celok egyeznek-e harom helyen
+  images     - a kep-hivatkozasok kisbetusek-e (OCI-kovetelmeny)
 
 Futtatas:
     python scripts/check.py           # mind
@@ -26,6 +27,7 @@ from typing import Any
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 CHART = ROOT / "deploy" / "helm" / "unitrack"
 TEMPLATES = ROOT / "app" / "web" / "templates"
 ENVIRONMENTS = ROOT / "deploy" / "environments"
@@ -48,9 +50,19 @@ def bad(problems: list[str], message: str) -> None:
 # A felulet stabil horgonyai. Az integracios tesztek ezekre tamaszkodnak
 # (tests/integration/test_htmx_surface.py), es a `make smoke` is ezeket keresi.
 REQUIRED_TESTIDS = (
-    "login-form", "semester-form", "course-form", "course-list", "credit-total",
-    "note-upload-form", "note-list", "note-row", "note-retry", "repo-card",
-    "event-row", "system-banner", "flash",
+    "login-form",
+    "semester-form",
+    "course-form",
+    "course-list",
+    "credit-total",
+    "note-upload-form",
+    "note-list",
+    "note-row",
+    "note-retry",
+    "repo-card",
+    "event-row",
+    "system-banner",
+    "flash",
 )
 
 
@@ -73,7 +85,7 @@ def check_templates(problems: list[str]) -> None:
     for path in files:
         try:
             env.get_template(path.relative_to(TEMPLATES).as_posix())
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             bad(problems, f"template: {path.name}: {exc}")
     markup = "\n".join(path.read_text(encoding="utf-8") for path in files)
     for name in REQUIRED_TESTIDS:
@@ -145,18 +157,28 @@ def check_helm(problems: list[str]) -> None:
 # --------------------------------------------------------------------------- #
 def check_tofu(problems: list[str]) -> None:
     import hcl2
+    from hcl_align import align
 
     files = sorted((ROOT / "infra" / "tofu").glob("*.tf"))
     if not files:
         bad(problems, "tofu: nincs .tf fajl")
         return
     for path in files:
+        text = path.read_text(encoding="utf-8")
         try:
             with path.open(encoding="utf-8") as handle:
                 hcl2.load(handle)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             bad(problems, f"tofu: {path.name}: {exc}")
-    ok(f"{len(files)} .tf fajl ertelmezheto")
+        # A CI `tofu fmt -check`-et futtat. A tofu itt nincs telepitve, de az
+        # igazitasi szabaly enelkul is ellenorizheto - korabban EZ bukott el
+        # a CI-ban, miutan minden helyi ellenorzo zold volt.
+        if align(text) != text:
+            bad(
+                problems,
+                f"tofu: {path.name}: igazitas hianyzik (futtasd: python scripts/hcl_align.py)",
+            )
+    ok(f"{len(files)} .tf fajl ertelmezheto es igazitott")
 
 
 # --------------------------------------------------------------------------- #
@@ -227,9 +249,9 @@ def check_slo(problems: list[str]) -> None:
         "latency": float(values["monitoring"]["slo"]["latencyTarget"]),
         "processing_freshness": float(values["monitoring"]["slo"]["processingFreshnessTarget"]),
     }
+    target_pattern = r'"name":\s*"(\w+)".*?"target":\s*([\d.]+)'
     api_targets = {
-        name: float(target)
-        for name, target in re.findall(r'"name":\s*"(\w+)".*?"target":\s*([\d.]+)', api_text, re.DOTALL)
+        name: float(target) for name, target in re.findall(target_pattern, api_text, re.DOTALL)
     }
     budgets: dict[str, set[float]] = {}
     for group in rules["groups"]:
@@ -256,10 +278,16 @@ def check_slo(problems: list[str]) -> None:
         bad(problems, f"slo: a frissesseg-riasztas kuszobe nem {freshness}")
 
     # A dashboard csak letezo metrikara hivatkozhat.
-    declared = set(re.findall(r'"(unitrack_[a-z_]+)"',
-                              (ROOT / "app" / "observability.py").read_text(encoding="utf-8")))
-    known = declared | {f"{name}{suffix}" for name in declared
-                        for suffix in ("_bucket", "_count", "_sum", "_total", "_info")}
+    declared = set(
+        re.findall(
+            r'"(unitrack_[a-z_]+)"', (ROOT / "app" / "observability.py").read_text(encoding="utf-8")
+        )
+    )
+    known = declared | {
+        f"{name}{suffix}"
+        for name in declared
+        for suffix in ("_bucket", "_count", "_sum", "_total", "_info")
+    }
     for path in sorted(DASHBOARDS.glob("*.json")):
         serialized = path.read_text(encoding="utf-8")
         try:
@@ -273,12 +301,78 @@ def check_slo(problems: list[str]) -> None:
     ok(f"{len(targets)} SLO cel egyezik a chartban, a szabalyokban es a /slo vegponton")
 
 
+# --------------------------------------------------------------------------- #
+#  images - a konteneres kep-hivatkozasok ervenyessege
+#
+#  Az OCI-hivatkozasok nevtere CSAK kisbetus lehet. A GitHub-felhasznalonev
+#  viszont lehet nagybetus, es a `COMMITS.md` elokeszito lepese szo szerint
+#  helyettesiti be: igy lesz `ghcr.io/LewiTech/unitrack`, amitol a kubelet
+#  nem pull-hibat ad, hanem ezt:
+#      Status: InvalidImageName
+#  A hibauzenet nem mondja meg, mi a baj a nevvel, es a Helm-sablon, a
+#  `helm template` es a `kubectl apply` mind elfogadja - csak a kubelet nem.
+#  Ezert ellenorizzuk itt, a forrasnal.
+# --------------------------------------------------------------------------- #
+PLACEHOLDER = "OWNER"
+OCI_REF = re.compile(r"\b((?:ghcr\.io|docker\.io|quay\.io|registry\.k8s\.io)/[^\s\"'`,}]+)")
+
+
+def check_images(problems: list[str]) -> None:
+    files = sorted(ROOT.glob("deploy/**/*.yaml"))
+    refs: list[tuple[str, int, str]] = []
+    for path in files:
+        rel = str(path.relative_to(ROOT))
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            for ref in OCI_REF.findall(line):
+                refs.append((rel, lineno, ref))
+
+    def path_of(ref: str) -> str:
+        """A regiszter utani resz, tag/digest nelkul."""
+        return ref.split("/", 1)[1].split("@")[0].rsplit(":", 1)[0]
+
+    def namespace_of(ref: str) -> str:
+        """Csak az ELSO utvonalszegmens: ghcr.io/OWNER/unitrack -> OWNER."""
+        return path_of(ref).split("/")[0]
+
+    placeholders = [r for r in refs if namespace_of(r[2]) == PLACEHOLDER]
+    replaced = [r for r in refs if namespace_of(r[2]) != PLACEHOLDER]
+
+    # A `OWNER` helyorzo a sablon SZANDEKOS allapota, nem hiba.
+    for rel, lineno, ref in replaced:
+        path_part = path_of(ref)
+        if path_part != path_part.lower():
+            bad(
+                problems,
+                f"{rel}:{lineno}: nagybetus kep-hivatkozas: {ref} -> helyesen: {ref.lower()}",
+            )
+
+    # Felig kicserelt allapot: ez a csendes torespont. Ilyenkor egy resz a
+    # sajat repora mutat, mas resz meg a helyorzore - a telepites egy resze
+    # mukodik, a masik nem, es a hiba csak futaskor derul ki.
+    if placeholders and replaced:
+        bad(
+            problems,
+            f"vegyes allapot: {len(replaced)} kep-hivatkozas mar ki van "
+            f"cserelve, {len(placeholders)} viszont meg a '{PLACEHOLDER}' "
+            f"helyorzore mutat (elso: {placeholders[0][0]}:{placeholders[0][1]})",
+        )
+
+    if not problems:
+        if placeholders and not replaced:
+            ok(f"{len(refs)} kep-hivatkozas, mind a '{PLACEHOLDER}' helyorzovel (sablon-allapot)")
+        else:
+            ok(f"{len(refs)} kep-hivatkozas: mind kisbetus")
+
+
 CHECKS = {
     "templates": check_templates,
     "helm": check_helm,
     "tofu": check_tofu,
     "envs": check_envs,
     "slo": check_slo,
+    "images": check_images,
 }
 
 

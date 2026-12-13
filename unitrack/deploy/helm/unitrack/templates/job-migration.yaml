@@ -1,0 +1,62 @@
+{{- if .Values.migration.enabled }}
+{{/*
+  Adatbazis-migracio: Helm hook, a telepites ELOTT fut.
+
+  Miert kulon Job es nem init container? Az init container minden podnal
+  lefutna, tehat tobb peldany eseten parhuzamosan - a semat viszont egyszer
+  kell migralni. A hook garantalja az egyszeri futast, es ha elbukik, a
+  kiadas megall, mielott az uj valtozat forgalmat kapna.
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "unitrack.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels:
+    {{- include "unitrack.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migration
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    # A sikeres Jobot toroljuk, a hibasat megtartjuk - igy a naploja
+    # megvizsgalhato marad.
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migration.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migration.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "unitrack.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: Never
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "unitrack.imageRef" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              echo "A sema migralasa a legfrissebb valtozatra..."
+              alembic upgrade head
+              echo "Jelenlegi valtozat:"
+              alembic current
+          env:
+            {{- include "unitrack.env" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migration.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

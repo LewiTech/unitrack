@@ -5,10 +5,14 @@
 #
 #    code        ruff, mypy, 308 teszt valodi Postgres es Redis ellen
 #    migrations  upgrade -> downgrade -> upgrade, maradek nelkul
-#    secrets     gitleaks a teljes history-n
+#    secrets     gitleaks a TELJES history-n
 #    image       build, nem-root ellenorzes, Trivy, SBOM
-#    config      make check, helm, kubeconform, tofu, ansible, promtool
+#    config      make check (kepnevek is), helm, kubeconform, tofu, ansible, promtool
 #    ci-ok       egyetlen kotelezo statusz az agvedelemhez
+#
+#  Amire figyelni erdemes: a `config` job azt ellenorzi, amit sem a linter,
+#  sem a teszt nem lat - nem letezo Helm-ertekutat, elcsuszott SLO-szamot,
+#  automatikusra allitott prod szinkront.
 # =============================================================================
 name: CI
 
@@ -57,6 +61,10 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
 
     env:
+      # FIGYELEM: a tests/conftest.py a UNITRACK_TEST_* valtozokat olvassa, es
+      # ezekbol allitja be a UNITRACK_* parjaikat. Ha csak az utobbiakat
+      # adnank meg, a conftest felulirna oket a beegetett alapertelmezessel
+      # (unitrack:unitrack@...), es a tesztek jelszohibaval elhasalnanak.
       UNITRACK_TEST_DATABASE_URL: postgresql+asyncpg://unitrack:ci-only-not-a-real-secret@localhost:5432/unitrack_test
       UNITRACK_TEST_REDIS_URL: redis://localhost:6379/15
       UNITRACK_DATABASE_URL: postgresql+asyncpg://unitrack:ci-only-not-a-real-secret@localhost:5432/unitrack_test
@@ -80,8 +88,8 @@ jobs:
 
       - name: ruff
         run: |
-          uv run ruff check app tests --output-format=github
-          uv run ruff format --check app tests
+          uv run ruff check app tests scripts --output-format=github
+          uv run ruff format --check app tests scripts
 
       - name: mypy --strict
         run: uv run mypy app
@@ -100,6 +108,13 @@ jobs:
           path: coverage.xml
           retention-days: 7
 
+  # ------------------------------------------------------------------------- #
+  #  Migraciok: a sema legyen ujraepitheto
+  #
+  #  Nem eleg, hogy az `upgrade` lefut. A `downgrade` utan nem maradhat
+  #  elhagyott Postgres enum tipus, kulonben a sema nem epitheto ujra -
+  #  pontosan ez a hiba fordult elo (docs/ai-usage.md 4. pont).
+  # ------------------------------------------------------------------------- #
   migrations:
     name: Migraciok (fel es le)
     runs-on: ubuntu-24.04
@@ -156,6 +171,9 @@ jobs:
       - name: Megint fel (ujraepitheto-e)
         run: uv run alembic upgrade head
 
+  # ------------------------------------------------------------------------- #
+  #  Titkok: a repoban nem lehet valodi hozzaferesi titok
+  # ------------------------------------------------------------------------- #
   secrets:
     name: Titok-szivargas
     runs-on: ubuntu-24.04
@@ -200,6 +218,10 @@ jobs:
               exit 1
             fi
           done
+
+  # ------------------------------------------------------------------------- #
+  #  Image: epitheto, nem root, atvizsgalt, van SBOM-ja
+  # ------------------------------------------------------------------------- #
   image:
     name: Konteerkep (build, Trivy, SBOM)
     runs-on: ubuntu-24.04
@@ -282,6 +304,9 @@ jobs:
           name: sbom
           path: sbom.*.json
           retention-days: 30
+
+      # A postmortem nyitott pontja: ez a lepes mindket korabbi inditasi hibat
+      # megfogta volna (a nem letezo kepcimket es a meghalo kontenert is).
       - name: Elindul-e a teljes compose-verem
         run: |
           cp .env.example .env
@@ -302,6 +327,9 @@ jobs:
         if: failure()
         run: docker compose logs --tail=80 || true
 
+  # ------------------------------------------------------------------------- #
+  #  Konfiguracio: amit sem a linter, sem a teszt nem lat
+  # ------------------------------------------------------------------------- #
   config:
     name: Konfiguracio (helm, tofu, ansible, SLO)
     runs-on: ubuntu-24.04
@@ -315,12 +343,13 @@ jobs:
       - run: uv python install ${{ env.PYTHON_VERSION }}
       - run: uv sync --frozen --all-extras
 
-      - name: make check (template, helm, tofu, kornyezetek, SLO)
+      - name: make check (template, helm, tofu, kornyezetek, SLO, kepnevek)
         run: uv run python scripts/check.py
 
       - name: A muszerfal ConfigMap friss-e
         run: uv run python scripts/build_dashboards.py --check
 
+      # --- Helm ---
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0
@@ -355,6 +384,7 @@ jobs:
           fi
           echo "ok: minden titok hivatkozas (secretKeyRef / env)"
 
+      # --- OpenTofu ---
       - uses: opentofu/setup-opentofu@v1
         with:
           tofu_version: 1.10.6
@@ -365,10 +395,16 @@ jobs:
           tofu -chdir=infra/tofu init -backend=false
           tofu -chdir=infra/tofu validate
 
+      # --- Ansible ---
       - name: ansible-lint
         run: |
           uv tool install ansible-lint --with ansible-core
+          # A playbook SZANDEKOSAN csak beepitett modulokat hasznal: igy nem
+          # kell galaxy-rol kollekciot telepiteni sem a linthez, sem a
+          # futtatashoz.
           uv tool run ansible-lint infra/ansible/site.yml --format=pep8
+
+      # --- Prometheus ---
       - name: promtool check + test
         run: |
           curl -sSfL -o prometheus.tar.gz \
@@ -387,6 +423,9 @@ jobs:
           path: rendered-*.yaml
           retention-days: 7
 
+  # ------------------------------------------------------------------------- #
+  #  Kapu: egyetlen kotelezo statusz az agvedelemhez
+  # ------------------------------------------------------------------------- #
   ci-ok:
     name: CI rendben
     runs-on: ubuntu-24.04
@@ -394,8 +433,13 @@ jobs:
     if: always()
     steps:
       - name: Minden job sikeres volt?
+        # A kifejezes `env:`-ben van, nem a parancsban: a GitHub Actions
+        # kifejezeseiben a string-literal CSAK egyszeres idezojel lehet
+        # (a " " ervenytelen munkafolyamatot adott), es igy a shell sem
+        # kap interpolalt erteket.
+        env:
+          RESULTS: "${{ join(needs.*.result, ' ') }}"
         run: |
-          RESULTS="${{ join(needs.*.result, ' ') }}"
           echo "Eredmenyek: $RESULTS"
           for result in $RESULTS; do
             if [ "$result" != "success" ]; then

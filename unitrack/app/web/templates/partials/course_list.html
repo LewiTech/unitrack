@@ -1,0 +1,27 @@
+{% from "macros/course_row.html" import course_row with context %}
+{% for row in rows %}{{ course_row(row) }}{% endfor %}
+{% if not rows %}
+{% set f = filters | default({}, true) %}
+<tr class="empty-row">
+  <td colspan="8">
+    {% if f.get("kind") or f.get("status") %}
+    <div class="empty">
+      <p class="empty-text">Nincs a szűrőnek megfelelő tárgy.</p>
+      {# `?` = ugyanez az útvonal szűrők nélkül, külön azonosító nélkül #}
+      <p><a class="btn btn-secondary" href="?">Szűrők törlése</a></p>
+    </div>
+    {% else %}
+    <div class="empty">
+      <p class="empty-title">Ehhez a félévhez még nincs tárgy felvéve.</p>
+      <p class="empty-text">Vedd fel a tárgyaidat, utána tölthetsz fel hozzájuk jegyzetet és rögzíthetsz határidőt.</p>
+      <p><a class="btn btn-primary" href="#course-form-slot">Tárgy hozzáadása</a></p>
+    </div>
+    {% endif %}
+  </td>
+</tr>
+{% endif %}
+{#
+  A kreditösszeg out-of-band cseréje a `partials/course_row.html`-ben van
+  (szerződés 5. szakasz): ez a fragmens a `#course-list` tartalmát adja,
+  és a `<tbody>`-ba nem kerülhet `<tbody>`-n kívüli elem.
+#}

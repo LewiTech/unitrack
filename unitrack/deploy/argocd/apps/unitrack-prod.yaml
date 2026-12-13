@@ -1,0 +1,58 @@
+# =============================================================================
+#  prod kornyezet: KEZI szinkronizalas
+#
+#  Itt nincs `automated` blokk: a kiadas tudatos dontes. A kivant allapot
+#  ugyanugy a Gitben van, de az alkalmazasa emberi jovahagyast igenyel:
+#
+#    argocd app sync unitrack-prod
+#    # vagy az Argo CD feluleten a "Sync" gomb
+#
+#  A visszaallitas ket uton tortenhet:
+#    1. GitOps ut:  git revert <commit> && argocd app sync unitrack-prod
+#    2. Surgos ut:  helm -n unitrack-prod rollback unitrack <kiadas>
+#  A kettot a docs/runbook.md#visszaallitas hasonlitja ossze.
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: unitrack-prod
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: unitrack
+  # Tobb-forrasu alkalmazas: a chart es az ertekfajl ugyanabbol a repobol
+  # jon, de kulon forraskent - igy a `$values` hivatkozas ervenyes, es az
+  # ertekfajl utja a repo gyokerehez kepest adhato meg.
+  sources:
+    - repoURL: https://github.com/OWNER/unitrack.git
+      targetRevision: main
+      path: deploy/helm/unitrack
+      helm:
+        releaseName: unitrack
+        valueFiles:
+          - $values/deploy/environments/prod/values.yaml
+    - repoURL: https://github.com/OWNER/unitrack.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: unitrack-prod
+  revisionHistoryLimit: 20
+  syncPolicy:
+    # Szandekosan NINCS `automated`. A prod kiadas kezi jovahagyas.
+    syncOptions:
+      - CreateNamespace=true
+      - PruneLast=true
+    retry:
+      limit: 2
+      backoff:
+        duration: 30s
+        factor: 2
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
