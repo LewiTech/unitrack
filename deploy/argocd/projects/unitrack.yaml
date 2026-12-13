@@ -40,6 +40,14 @@ spec:
       kind: ClusterRoleBinding
     - group: apiextensions.k8s.io
       kind: CustomResourceDefinition
+    # A kube-prometheus-stack webhook-konfiguraciot is telepit (a Prometheus
+    # Operator admission-webhookjat). E nelkul a szinkron ezzel all meg:
+    #   resource admissionregistration.k8s.io:MutatingWebhookConfiguration
+    #   is not permitted in project
+    - group: admissionregistration.k8s.io
+      kind: "*"
+    - group: apiregistration.k8s.io
+      kind: APIService
     - group: monitoring.coreos.com
       kind: "*"
     - group: storage.k8s.io
