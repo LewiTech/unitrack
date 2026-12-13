@@ -8,7 +8,7 @@ image:
   repository: ghcr.io/LewiTech/unitrack
   # Ezt a sort a CI irja at minden sikeres `main` build utan (GitOps).
   tag: "dev-latest"
-  digest: "sha256:8b609653f0d8f93c2f15418717e83f21e72a28bd965866223530c06ae08217e2"
+  digest: "sha256:bd48ea862d09f3c8eefd98b14eb9fc19fdbd40f1964795bdcc3ea893dc7ab58e"
   pullPolicy: Always
 
 api:
