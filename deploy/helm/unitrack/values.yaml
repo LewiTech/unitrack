@@ -17,7 +17,7 @@ fullnameOverride: ""
 
 # -- Kontenerkep --------------------------------------------------------------
 image:
-  repository: ghcr.io/LewiTech/unitrack
+  repository: ghcr.io/lewitech/unitrack
   # A tag-et a GitOps folyamat irja at (CI commit), ezert itt csak
   # alapertelmezes van. Prod kornyezetben digest-et hasznalunk.
   tag: ""                 # ures -> a Chart appVersion-je

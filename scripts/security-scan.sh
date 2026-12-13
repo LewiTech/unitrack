@@ -116,7 +116,7 @@ fi
   echo "cosign verify \\"
   echo "  --certificate-identity-regexp '^https://github.com/LewiTech/unitrack/' \\"
   echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\"
-  echo "  ghcr.io/LewiTech/unitrack@sha256:<digest>"
+  echo "  ghcr.io/lewitech/unitrack@sha256:<digest>"
   echo '```'
   echo
   echo "Nincs tárolt aláíró kulcs: a GitHub Actions OIDC tokenje az identitás,"

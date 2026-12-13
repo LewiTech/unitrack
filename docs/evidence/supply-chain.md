@@ -38,7 +38,7 @@
 cosign verify \
   --certificate-identity-regexp '^https://github.com/LewiTech/unitrack/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/LewiTech/unitrack@sha256:<digest>
+  ghcr.io/lewitech/unitrack@sha256:<digest>
 ```
 
 Nincs tárolt aláíró kulcs: a GitHub Actions OIDC tokenje az identitás,

@@ -5,7 +5,7 @@
 environment: dev
 
 image:
-  repository: ghcr.io/LewiTech/unitrack
+  repository: ghcr.io/lewitech/unitrack
   # Ezt a sort a CI irja at minden sikeres `main` build utan (GitOps).
   tag: "dev-latest"
   digest: "sha256:3b5d89f4dca1d011671aa46e9d9e4f39fbc9ccac30d0075c2d7c92baaad46620"

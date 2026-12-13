@@ -5,7 +5,7 @@
 environment: prod
 
 image:
-  repository: ghcr.io/LewiTech/unitrack
+  repository: ghcr.io/lewitech/unitrack
   # A prod kiadas digest alapjan telepit. A kiadasi munkafolyamat irja at, es a
   # `cosign verify` ellenorzi ugyanezt a digestet.
   tag: "0.1.0"
