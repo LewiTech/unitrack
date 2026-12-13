@@ -35,7 +35,11 @@ else
   age-keygen -o "$KEY_FILE" 2>/dev/null
   chmod 600 "$KEY_FILE"
 fi
-PUBKEY=$(grep -oE 'age1[a-z0-9]+' "$KEY_FILE" | head -1)
+PUBKEY=$({ grep -oE 'age1[a-z0-9]+' "$KEY_FILE" || true; } | head -1)
+if [ -z "$PUBKEY" ]; then
+  echo "HIBA: a kulcsfajlban nincs age nyilvanos kulcs: $KEY_FILE" >&2
+  exit 1
+fi
 echo "     publikus kulcs: $PUBKEY"
 
 # ---- 2. .sops.yaml frissitese ----------------------------------------------

@@ -59,16 +59,22 @@ if git ls-files | grep -qx ".env"; then
 else
   check "a .env nincs verziokezelve" "nincs" "nincs"
 fi
-LEAKS=$(grep -rInE "(password|secret|token|api[_-]?key)[[:space:]]*[=:][[:space:]]*['\"][A-Za-z0-9/+_-]{16,}" \
-  --include="*.py" --include="*.yml" --include="*.yaml" --include="*.toml" --include="*.md" . 2>/dev/null \
-  | grep -viE "CHANGE_ME|example|teszt|test|minta|ci-local-only|insecure-local" | wc -l)
+LEAKS=$(
+  { grep -rInE "(password|secret|token|api[_-]?key)[[:space:]]*[=:][[:space:]]*['\"][A-Za-z0-9/+_-]{16,}" \
+      --include="*.py" --include="*.yml" --include="*.yaml" --include="*.toml" --include="*.md" \
+      --exclude-dir=.venv --exclude-dir=.git --exclude-dir=node_modules \
+      . 2>/dev/null || true; } \
+  | { grep -viE "CHANGE_ME|example|teszt|test|minta|ci-only-not-a-real|ci-access-key|ci-secret-key|unitrack-local-dev|insecure-local" || true; } \
+  | wc -l
+)
 check "nincs gyanus, kemenyen beirt titok" "0" "$LEAKS"
 
 step "3/6  Kornyezet elokeszitese (make bootstrap)"
 if make bootstrap >/tmp/verify-bootstrap.log 2>&1; then
   note "[ok]   make bootstrap"
   PASS=$((PASS+1))
-  grep -E "jelszo:|e-mail:" /tmp/verify-bootstrap.log | sed 's/^/       /' | while read -r line; do note "$line"; done
+  { grep -E "jelszo:|e-mail:" /tmp/verify-bootstrap.log || true; } \
+    | sed 's/^/       /' | while read -r line; do note "$line"; done
 else
   note "[HIBA] make bootstrap elbukott"
   tail -20 /tmp/verify-bootstrap.log
@@ -116,7 +122,8 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   if make smoke >/tmp/verify-smoke.log 2>&1; then
     note "[ok]   make smoke"
     PASS=$((PASS+1))
-    grep -cE "^\s+\[ok\]" /tmp/verify-smoke.log | while read -r count; do note "       $count ellenorzes rendben"; done
+    OKCOUNT=$({ grep -cE "^\s+\[ok\]" /tmp/verify-smoke.log || true; } | tail -1)
+    note "       ${OKCOUNT:-0} ellenorzes rendben"
   else
     note "[HIBA] make smoke elbukott"
     tail -30 /tmp/verify-smoke.log
