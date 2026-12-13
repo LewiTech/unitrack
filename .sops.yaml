@@ -1,0 +1,19 @@
+# =============================================================================
+#  SOPS konfiguracio
+#
+#  A titkositott titkok a repoban vannak, a visszafejto kulcs SOHA.
+#  Igy a GitOps elv teljes marad (a kivant allapot a Gitben van), es a beadas
+#  kotelozo feltetele is teljesul (nincs valodi hozzaferesi titok a repoban).
+#
+#  ELSO LEPES a sajat gepen:
+#    make secrets-init
+#  Ez letrehozza az age kulcsparat, kitolti a titkokat valodi veletlen
+#  ertekekkel, es titkositva irja a deploy/secrets/ ala.
+#  A `publicKey` erteket alabb a sajat kulcsodra kell cserelni - a szkript
+#  ezt is elvegzi.
+# =============================================================================
+creation_rules:
+  - path_regex: deploy/secrets/.*\.enc\.ya?ml$
+    encrypted_regex: "^(data|stringData)$"
+    age: >-
+      age1CHANGEMEreplaceWithYourOwnPublicKeyFromTheSecretsInitScript000000

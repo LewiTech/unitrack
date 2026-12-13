@@ -1,0 +1,211 @@
+# =============================================================================
+#  UniTrack - alapertelmezett ertekek
+#
+#  Ezt a fajlt kornyezetenkent felulirjuk:
+#    deploy/environments/dev/values.yaml
+#    deploy/environments/prod/values.yaml
+#
+#  Az alapertelmezes szandekosan a legszukebb: ami kulonbozik a ket kornyezet
+#  kozott (replikaszam, eroforras, naplozas, hostnev, titkok), az nincs itt
+#  "eltalalva", hanem a kornyezeti fajlban all - igy egy helyen latszik a diff.
+# =============================================================================
+
+# -- Kornyezet azonositasa ----------------------------------------------------
+environment: dev          # dev | prod - a naplokba es a metrikakba is bekerul
+nameOverride: ""
+fullnameOverride: ""
+
+# -- Kontenerkep --------------------------------------------------------------
+image:
+  repository: ghcr.io/LewiTech/unitrack
+  # A tag-et a GitOps folyamat irja at (CI commit), ezert itt csak
+  # alapertelmezes van. Prod kornyezetben digest-et hasznalunk.
+  tag: ""                 # ures -> a Chart appVersion-je
+  digest: ""              # ha meg van adva, a tag helyett ez ervenyes
+  pullPolicy: IfNotPresent
+
+# A GHCR privat, ezert a klaszternek pull-titok kell. A titkot a
+# `make secrets-init` hozza letre SOPS-bol - lasd ADR-0005.
+imagePullSecrets:
+  - name: ghcr-pull
+
+# -- API (HTTP) ---------------------------------------------------------------
+api:
+  replicaCount: 1
+  command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+            "--proxy-headers", "--forwarded-allow-ips", "*"]
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+  # A keszenlet `strict` modban az objektumtarat is ellenorzi; `core` modban
+  # az objektumtar hosszabb kiesese alatt az app olvashato marad (tervezett
+  # degradacio, lasd app/api/system.py).
+  readinessMode: strict
+
+# -- Worker (aszinkron feldolgozas) ------------------------------------------
+worker:
+  replicaCount: 1
+  command: ["arq", "app.worker.main.WorkerSettings"]
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {cpu: 1, memory: 768Mi}
+  # A worker allapotmentes, de egy futo feladatot be kell tudnia fejezni:
+  # a leallasi tureshatar a `job_timeout`-nal nagyobb.
+  terminationGracePeriodSeconds: 150
+
+# -- Migracio -----------------------------------------------------------------
+#  Onallo, egyszer futo Job telepites ELOTT. Nem az app indulasaba epitve:
+#  igy ket app-peldany nem versenyzik a semaert, es a migracio hibaja
+#  megallitja a kiadast, mielott forgalmat kapna az uj valtozat.
+migration:
+  enabled: true
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+
+# -- Alkalmazas-beallitasok (ConfigMap) --------------------------------------
+config:
+  logLevel: INFO
+  logFormat: json
+  debug: false
+  maxUploadBytes: 26214400
+  s3Bucket: unitrack-files
+  githubApiUrl: https://api.github.com
+  githubSyncIntervalMinutes: 360
+  sloLatencyTargetMs: 200
+  noteProcessingTargetSeconds: 60
+  # Hibainjektalas: CSAK a megbizhatosagi probakhoz. Prodban ures, es a
+  # /readyz figyelmeztet, ha megsem az.
+  faultInject: ""
+
+# -- Titkok -------------------------------------------------------------------
+#  A chart NEM hoz letre titkot ertekekkel: csak hivatkozik a mar letezore.
+#  A titok SOPS-szal titkositva van a repoban (deploy/secrets/*.enc.yaml), es a
+#  `make secrets-init` fejti vissza a klaszterbe. Igy a Helm ertekfajlokban
+#  soha nincs titok, es a `helm get values` sem szivarogtat.
+secrets:
+  existingSecret: unitrack-app
+  keys:
+    secretKey: UNITRACK_SECRET_KEY
+    ownerEmail: UNITRACK_OWNER_EMAIL
+    ownerPasswordHash: UNITRACK_OWNER_PASSWORD_HASH
+    databaseUrl: UNITRACK_DATABASE_URL
+    s3AccessKey: UNITRACK_S3_ACCESS_KEY
+    s3SecretKey: UNITRACK_S3_SECRET_KEY
+    githubToken: UNITRACK_GITHUB_TOKEN
+
+# -- Bejovo forgalom ----------------------------------------------------------
+ingress:
+  enabled: true
+  className: traefik
+  host: unitrack.dev.localhost
+  annotations: {}
+  tls:
+    enabled: false
+    secretName: unitrack-tls
+
+service:
+  type: ClusterIP
+  port: 8000
+  metricsPort: 9100
+
+# -- Eroforraskeret -----------------------------------------------------------
+resourceQuota:
+  enabled: true
+  requestsCpu: "2"
+  requestsMemory: 4Gi
+  limitsCpu: "4"
+  limitsMemory: 8Gi
+  pods: "20"
+
+# -- Megfigyelhetoseg ---------------------------------------------------------
+monitoring:
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    scrapeTimeout: 10s
+  prometheusRule:
+    enabled: true
+  # Az SLO celok a riasztasi szabalyokba kerulnek. Ugyanezek az ertekek a
+  # /slo vegponton is megjelennek, az alkalmazas konfiguraciojabol.
+  slo:
+    availabilityTarget: 0.99
+    latencyTarget: 0.95
+    processingFreshnessTarget: 0.95
+
+# -- Allapotteljes fuggosegek -------------------------------------------------
+#  Egy fos projektben nem uzemeltetunk kulon adatbazis-operatort: a chart
+#  egyszeru StatefulSetet telepit. Prod kornyezetben ez cserelheto managed
+#  szolgaltatasra az `external: true` beallitassal - az alkalmazas csak a
+#  kapcsolati URL-t latja.
+postgresql:
+  enabled: true
+  external: false
+  image: postgres:16-alpine
+  # Eles telepitesnel digestre rogzitve (make pin-images): a cimke atirhato,
+  # a digest nem. Lasd docs/postmortem.md.
+  digest: ""
+  storage: 2Gi
+  storageClass: ""
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: 1, memory: 1Gi}
+  database: unitrack
+  username: unitrack
+
+redis:
+  enabled: true
+  image: redis:7-alpine
+  digest: ""
+  # A sor tartalma eldobhato (ADR-0002): nincs perzisztencia, nincs kotet.
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {cpu: 250m, memory: 256Mi}
+
+# Objektumtar: S3-kompatibilis API.
+#
+# SeaweedFS. Hogy miert nem MinIO: a kozossegi kiadas 2026 aprilisaban
+# archivalodott, es a publikus kontenerkepeit visszavontak (az utolso, 2025
+# szeptemberi kep javitatlan sulyos CVE-t tartalmaz). Az alkalmazas kodja
+# NEM valtozott - ugyanaz az S3 API (ADR-0003).
+objectstore:
+  enabled: true
+  external: false
+  image: chrislusf/seaweedfs:4.56
+  # Eles telepitesnel digestre rogzitve (make pin-images), hogy a cimke
+  # atirasa ne valtoztassa meg a futo valtozatot.
+  digest: ""
+  storage: 5Gi
+  storageClass: ""
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 1Gi}
+
+# -- Pod-szintu beallitasok ---------------------------------------------------
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

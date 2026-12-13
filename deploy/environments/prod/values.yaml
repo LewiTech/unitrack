@@ -1,0 +1,82 @@
+# =============================================================================
+#  prod kornyezet
+# =============================================================================
+
+environment: prod
+
+image:
+  repository: ghcr.io/LewiTech/unitrack
+  # A prod kiadas digest alapjan telepit. A kiadasi munkafolyamat irja at, es a
+  # `cosign verify` ellenorzi ugyanezt a digestet.
+  tag: "0.1.0"
+  digest: ""          # pl. sha256:abc... - a kiadaskor kerul be
+  pullPolicy: IfNotPresent
+
+api:
+  replicaCount: 2
+  readinessMode: strict
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 1, memory: 768Mi}
+
+worker:
+  replicaCount: 2
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 1, memory: 1Gi}
+  terminationGracePeriodSeconds: 150
+
+config:
+  logLevel: INFO
+  logFormat: json
+  debug: false
+  githubSyncIntervalMinutes: 360
+  # Eles kornyezetben MINDIG ures. A riasztas (UniTrackFaultInjectionActive)
+  # megszolal, ha megsem.
+  faultInject: ""
+
+secrets:
+  existingSecret: unitrack-app-prod
+
+ingress:
+  enabled: true
+  className: traefik
+  host: unitrack.prod.localhost
+  tls:
+    enabled: false      # k3d-ben nincs hiteles tanusitvany; felhoben true
+
+resourceQuota:
+  enabled: true
+  requestsCpu: "2"
+  requestsMemory: 4Gi
+  limitsCpu: "6"
+  limitsMemory: 8Gi
+  pods: "25"
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+  prometheusRule:
+    enabled: true
+  slo:
+    availabilityTarget: 0.99
+    latencyTarget: 0.95
+    processingFreshnessTarget: 0.95
+
+postgresql:
+  enabled: true
+  # Felhos migracional: `external: true` + a kapcsolati URL a titokban.
+  external: false
+  storage: 4Gi
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: 1, memory: 1Gi}
+
+redis:
+  enabled: true
+
+objectstore:
+  enabled: true
+  storage: 8Gi
+

@@ -1,0 +1,234 @@
+# =============================================================================
+#  SLI rekord-szabalyok es SLO-alapu riasztasok
+#
+#  EGYETLEN IGAZSAGFORRAS: ezt a fajlt
+#    * a Helm beolvassa (`.Files.Get`) es PrometheusRule-ba csomagolja,
+#    * a `promtool check rules` ervenyesiti,
+#    * a `promtool test rules` egysegtesztekkel ellenorzi
+#      (observability/prometheus/tests/).
+#  Igy a telepitett szabaly ugyanaz, mint a tesztelt - nem tud szetcsuszni.
+#
+#  Harom SLI, mindharom a FELHASZNALOI elmenyre vezetve, nem gepallapotra:
+#    1. elerhetoseg              - a nem-5xx valaszok aranya        SLO: 99,0% / 30 nap
+#    2. kesleltetes              - a 200 ms alatti valaszok aranya  SLO: 95%   / 30 nap
+#    3. feldolgozasi frissesseg  - 60 s-on beluli feldolgozas       SLO: 95%   / 7 nap
+#
+#  A riasztas HIBABUDZSE-FOGYASRA szol, nem kuszobatlepesre, es ket idoablak
+#  egyuttes felteteleet kivanja: a rovid ablak a gyors eszrevetelt, a hosszu a
+#  hamis riasztasok kiszureset adja (Google SRE Workbook: "multiwindow,
+#  multi-burn-rate alerts").
+#
+#  A hibabudzse: 1 - SLO-cel. Elerhetosegnel 0.01, kesleltetesnel 0.05.
+#  A fogyasi arany (burn rate) 1x = a budzse pontosan az ablak vegere fogy el.
+# =============================================================================
+groups:
+  # ---------------------------------------------------------------------------
+  #  SLI-k
+  # ---------------------------------------------------------------------------
+  - name: unitrack.sli
+    interval: 30s
+    rules:
+      - record: unitrack:requests:rate5m
+        expr: sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api"}[5m]))
+
+      - record: unitrack:errors:rate5m
+        expr: sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api",status_class="5xx"}[5m]))
+
+      - record: unitrack:sli_availability:ratio5m
+        expr: 1 - (unitrack:errors:rate5m / clamp_min(unitrack:requests:rate5m, 1e-9))
+
+      # A 0.2 s szandekosan hisztogram-hatarpont: a szamitas nem
+      # interpolacioval all elo, hanem pontos.
+      - record: unitrack:sli_latency:ratio5m
+        expr: |
+          sum by (environment) (rate(unitrack_http_request_duration_seconds_bucket{surface=~"web|api",le="0.2"}[5m]))
+          / clamp_min(sum by (environment) (rate(unitrack_http_request_duration_seconds_count{surface=~"web|api"}[5m])), 1e-9)
+
+      # Hosszabb ablak: a feltoltesek ritkabbak a HTTP kereseknel.
+      - record: unitrack:sli_freshness:ratio30m
+        expr: |
+          sum by (environment) (rate(unitrack_note_processing_latency_seconds_bucket{le="60"}[30m]))
+          / clamp_min(sum by (environment) (rate(unitrack_note_processing_latency_seconds_count[30m])), 1e-9)
+
+  # ---------------------------------------------------------------------------
+  #  Hibabudzse-fogyas
+  # ---------------------------------------------------------------------------
+  - name: unitrack.burnrate
+    interval: 30s
+    rules:
+      - record: unitrack:burnrate_availability:5m
+        expr: |
+          (sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api",status_class="5xx"}[5m]))
+           / clamp_min(sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api"}[5m])), 1e-9)) / 0.01
+
+      - record: unitrack:burnrate_availability:30m
+        expr: |
+          (sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api",status_class="5xx"}[30m]))
+           / clamp_min(sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api"}[30m])), 1e-9)) / 0.01
+
+      - record: unitrack:burnrate_availability:1h
+        expr: |
+          (sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api",status_class="5xx"}[1h]))
+           / clamp_min(sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api"}[1h])), 1e-9)) / 0.01
+
+      - record: unitrack:burnrate_availability:6h
+        expr: |
+          (sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api",status_class="5xx"}[6h]))
+           / clamp_min(sum by (environment) (rate(unitrack_http_requests_total{surface=~"web|api"}[6h])), 1e-9)) / 0.01
+
+      - record: unitrack:burnrate_latency:5m
+        expr: |
+          (1 - (sum by (environment) (rate(unitrack_http_request_duration_seconds_bucket{surface=~"web|api",le="0.2"}[5m]))
+                / clamp_min(sum by (environment) (rate(unitrack_http_request_duration_seconds_count{surface=~"web|api"}[5m])), 1e-9))) / 0.05
+
+      - record: unitrack:burnrate_latency:1h
+        expr: |
+          (1 - (sum by (environment) (rate(unitrack_http_request_duration_seconds_bucket{surface=~"web|api",le="0.2"}[1h]))
+                / clamp_min(sum by (environment) (rate(unitrack_http_request_duration_seconds_count{surface=~"web|api"}[1h])), 1e-9))) / 0.05
+
+  # ---------------------------------------------------------------------------
+  #  Riasztasok
+  # ---------------------------------------------------------------------------
+  - name: unitrack.alerts
+    rules:
+      # --- Elerhetoseg ------------------------------------------------------
+      # 14.4x fogyas: a 30 napos budzse 2 napon belul elfogy -> azonnali
+      # beavatkozas. Ket ablak, hogy egy par masodperces zaj ne riasszon.
+      - alert: UniTrackAvailabilityBudgetBurningFast
+        expr: |
+          unitrack:burnrate_availability:1h > 14.4
+          and
+          unitrack:burnrate_availability:5m > 14.4
+        for: 2m
+        labels:
+          severity: page
+          slo: availability
+        annotations:
+          summary: "Az elerhetosegi hibabudzse gyorsan fogy ({{ $labels.environment }})"
+          description: >-
+            A hibaarany 14,4-szeresen fogyasztja a budzset; ebben a tempoban a
+            30 napos budzse 2 napon belul elfogy.
+            Jelenlegi fogyas: {{ $value | printf "%.1f" }}x.
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#elerhetoseg
+
+      # 6x fogyas: a budzse ~5 nap alatt fogy el -> munkaidoben eleg.
+      - alert: UniTrackAvailabilityBudgetBurningSlow
+        expr: |
+          unitrack:burnrate_availability:6h > 6
+          and
+          unitrack:burnrate_availability:30m > 6
+        for: 15m
+        labels:
+          severity: ticket
+          slo: availability
+        annotations:
+          summary: "Az elerhetosegi hibabudzse fogy ({{ $labels.environment }})"
+          description: >-
+            Tartos, de nem kritikus hibaarany. Fogyas: {{ $value | printf "%.1f" }}x.
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#elerhetoseg
+
+      # --- Kesleltetes ------------------------------------------------------
+      - alert: UniTrackLatencyBudgetBurning
+        expr: |
+          unitrack:burnrate_latency:1h > 6
+          and
+          unitrack:burnrate_latency:5m > 6
+        for: 5m
+        labels:
+          severity: ticket
+          slo: latency
+        annotations:
+          summary: "A valaszido SLO budzseje fogy ({{ $labels.environment }})"
+          description: >-
+            A keresek tobb mint 5%-a lassabb 200 ms-nal.
+            Fogyas: {{ $value | printf "%.1f" }}x.
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#kesles
+
+      # --- Aszinkron feldolgozas -------------------------------------------
+      - alert: UniTrackProcessingStale
+        expr: unitrack:sli_freshness:ratio30m < 0.95
+        for: 10m
+        labels:
+          severity: ticket
+          slo: processing_freshness
+        annotations:
+          summary: "A jegyzetfeldolgozas lassu ({{ $labels.environment }})"
+          description: >-
+            A feltoltesek kevesebb mint 95%-a kerul 60 masodpercen belul
+            'ready' allapotba. Jelenleg: {{ $value | humanizePercentage }}.
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#worker
+
+      - alert: UniTrackQueueGrowing
+        expr: unitrack_queue_depth > 50
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "A feladatsor novekszik ({{ $labels.environment }})"
+          description: >-
+            {{ $value }} elem var feldolgozasra 10 perc ota. A worker lehet,
+            hogy nem fut, vagy nem birja a terhelest.
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#worker
+
+      - alert: UniTrackFailedNotes
+        expr: unitrack_pending_items{kind="note",status="failed"} > 0
+        for: 1h
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Vegleg sikertelen jegyzetfeldolgozas ({{ $labels.environment }})"
+          description: >-
+            {{ $value }} jegyzet feldolgozasa elbukott. A napi backfill
+            ujraprobalja; ha egy nap utan is fennall, a hiba nem atmeneti.
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#worker
+
+      # --- Kulso integracio -------------------------------------------------
+      # `info` sulyossag: ez TERVEZETT degradacio, nem kieses. A felulet a
+      # cache-elt adatot mutatja, a felhasznalo dolgozni tud.
+      - alert: UniTrackGitHubDegraded
+        expr: unitrack_degraded_mode{service="github"} == 1
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "A GitHub integracio degradalt allapotban van"
+          description: >-
+            A repo-metaadatok nem frissulnek. A felulet a cache-elt adatot
+            mutatja - ez tervezett degradacio. Beavatkozas csak akkor kell,
+            ha orakon at fennall.
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#github
+
+      # --- Alapvetoek -------------------------------------------------------
+      - alert: UniTrackApiDown
+        expr: up{job=~".*unitrack.*api.*"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Az API nem elerheto a Prometheus szamara"
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#elerhetoseg
+
+      - alert: UniTrackWorkerDown
+        expr: up{job=~".*unitrack.*worker.*"} == 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "A worker nem elerheto - az aszinkron feldolgozas leallt"
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#worker
+
+      # --- Vedokorlat -------------------------------------------------------
+      # A hibainjektalas a megbizhatosagi probak eszkoze. Eles kornyezetben
+      # bekapcsolva hagyva konfiguracios hiba, ami valodi kiesesnek latszana.
+      - alert: UniTrackFaultInjectionActive
+        expr: max by (environment, fault) (unitrack_fault_injection_active) == 1
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "Hibainjektalas aktiv: {{ $labels.fault }} ({{ $labels.environment }})"
+          description: >-
+            A UNITRACK_FAULT_INJECT kapcsolo be van kapcsolva. Ha ez nem egy
+            folyamatban levo megbizhatosagi proba, allitsd uresre a kornyezet
+            ertekfajljaban.
+          runbook_url: https://github.com/LewiTech/unitrack/blob/main/docs/runbook.md#worker
