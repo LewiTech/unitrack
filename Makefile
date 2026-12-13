@@ -44,13 +44,15 @@ up: ## A teljes stack inditasa (api, worker, postgres, redis, objektumtar)
 	@curl -fsS $(API)/readyz | $(PY) -m json.tool 2>/dev/null || echo "FIGYELEM: a /readyz nem valaszolt"
 	@# A belepesi fiok az ADATBAZISBAN van, nem a .env-ben: a hash-bol itt lesz
 	@# felhasznalo. Idempotens - letezo fiokot frissit.
-	@if grep -q '^UNITRACK_OWNER_PASSWORD_HASH=\$$argon2' .env 2>/dev/null; then \
-	  $(COMPOSE) exec -T api python -m app.cli bootstrap-user >/dev/null 2>&1 \
-	    && echo "Belepes: $$(grep '^UNITRACK_OWNER_EMAIL=' .env | cut -d= -f2-)  (a jelszot a make bootstrap irta ki)" \
-	    || echo "FIGYELEM: a felhasznalo nem jott letre. Futtasd: make user PASSWORD=sajatjelszo"; \
-	else \
-	  echo "Meg nincs belepesi jelszo. Futtasd:  make user PASSWORD=sajatjelszo"; \
-	fi
+	@HASH=$$(grep -m1 '^UNITRACK_OWNER_PASSWORD_HASH=' .env 2>/dev/null | cut -d= -f2-); \
+	case "$$HASH" in \
+	  '$$argon2'*) \
+	    $(COMPOSE) exec -T -e UNITRACK_OWNER_PASSWORD_HASH="$$HASH" api \
+	      python -m app.cli bootstrap-user >/dev/null 2>&1 \
+	      && echo "Belepes: $$(grep -m1 '^UNITRACK_OWNER_EMAIL=' .env | cut -d= -f2-)  (a jelszot a make bootstrap irta ki)" \
+	      || echo "FIGYELEM: a felhasznalo nem jott letre. Futtasd: make user PASSWORD=sajatjelszo" ;; \
+	  *) echo "Meg nincs belepesi jelszo. Futtasd:  make user PASSWORD=sajatjelszo" ;; \
+	esac
 	@echo "Az alkalmazas: $(API)"
 
 down: ## Leallitas (az adatok megmaradnak)
