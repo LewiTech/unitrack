@@ -1,7 +1,0 @@
-{% from "macros/course_row.html" import course_row with context %}
-{{ course_row(row) }}
-{#
-  H2 — a kreditösszeg két helyen látszik, ezért out-of-band csere:
-  az új tárgysor beszúrásával egy kéréssel frissül a `#credit-total` is.
-#}
-<span id="credit-total" data-testid="credit-total" hx-swap-oob="true">{{ credit_total | hu_number }} kredit</span>
