@@ -3,6 +3,10 @@
 #
 #  Forras:    scripts/build_dashboards.py
 #  Generalas: make dashboards
+#
+#  A Grafana oldalkocsija a `grafana_dashboard: "1"` cimkere figyel. A
+#  muszerfal igy kodban tarolt kivant allapot: a feluleten vegzett kezi
+#  modositast a kovetkezo Argo CD szinkronizalas visszaallitja.
 # =============================================================================
 apiVersion: v1
 kind: ConfigMap
