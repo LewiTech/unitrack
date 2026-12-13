@@ -1,0 +1,180 @@
+# =============================================================================
+#  UniTrack - reprodukalhato helyi kornyezet
+#
+#  Inditas:  make up        (ekvivalens: docker compose up -d --build)
+#
+# =============================================================================
+
+name: unitrack
+
+x-app-env: &app-env
+  UNITRACK_ENV: ${UNITRACK_ENV:-local}
+  UNITRACK_LOG_LEVEL: ${UNITRACK_LOG_LEVEL:-INFO}
+  UNITRACK_LOG_FORMAT: ${UNITRACK_LOG_FORMAT:-json}
+  UNITRACK_RELEASE: ${UNITRACK_RELEASE:-dev}
+  UNITRACK_SECRET_KEY: ${UNITRACK_SECRET_KEY:?a .env fajlban allitsd be}
+  UNITRACK_OWNER_EMAIL: ${UNITRACK_OWNER_EMAIL:-hallgato@example.test}
+  UNITRACK_OWNER_PASSWORD_HASH: ${UNITRACK_OWNER_PASSWORD_HASH:-}
+  UNITRACK_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-unitrack}:${POSTGRES_PASSWORD:?a .env fajlban allitsd be}@postgres:5432/${POSTGRES_DB:-unitrack}
+  UNITRACK_REDIS_URL: redis://redis:6379/0
+  UNITRACK_S3_ENDPOINT_URL: http://objectstore:9000
+  UNITRACK_S3_BUCKET: ${UNITRACK_S3_BUCKET:-unitrack-files}
+  UNITRACK_S3_ACCESS_KEY: ${UNITRACK_S3_ACCESS_KEY:?a .env fajlban allitsd be}
+  UNITRACK_S3_SECRET_KEY: ${UNITRACK_S3_SECRET_KEY:?a .env fajlban allitsd be}
+  UNITRACK_GITHUB_TOKEN: ${UNITRACK_GITHUB_TOKEN:-}
+  UNITRACK_FAULT_INJECT: ${UNITRACK_FAULT_INJECT:-}
+
+x-app-build: &app-build
+  build:
+    context: .
+    args:
+      APP_VERSION: ${UNITRACK_RELEASE:-dev}
+      GIT_SHA: ${GIT_SHA:-unknown}
+  image: unitrack:${UNITRACK_RELEASE:-dev}
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-unitrack}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?a .env fajlban allitsd be}
+      POSTGRES_DB: ${POSTGRES_DB:-unitrack}
+      # A magyar full-text kereseshez nem kell kulon locale, de a rendezeshez
+      # hasznos a determinisztikus beallitas.
+      LANG: C.UTF-8
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      # A `pg_isready` csak azt nezi, valaszol-e a szerver de a JELSZOT NEM
+      # ellenorzi. Ezert maradhat "healthy" egy olyan adatbazis, amibe a
+      # migracio nem tud belepni (ez tortent: a kotet egy korabbi jelszoval
+      # inicializalodott, mert a Postgres a POSTGRES_PASSWORD-ot csak az ELSO
+      # indulaskor veszi at). Egy healthcheck, ami nem azt vizsgalja, amire a
+      # fuggo szolgaltatasoknak szukseguk van, nem healthcheck.
+      #
+      # A `-h 127.0.0.1` KELL: nelkule a psql a helyi socketet hasznalna,
+      # amihez a kep pg_hba-ja `trust`-ot allit be, vagyis rossz jelszoval is
+      # atmenne. A TCP-ut ugyanaz, amit az alkalmazas is hasznal.
+      #
+      # A $$ azert kell, hogy a valtozot a kontener shellje oldja fel, ne a
+      # compose, igy a jelszo nem kerul bele a compose-fajlba.
+      test:
+        - CMD-SHELL
+        - PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -c "SELECT 1" >/dev/null 2>&1
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Objektumtar: S3-kompatibilis API.
+  objectstore:
+    # A verzio rogzitve: a `latest` cimke atirhato es visszavonhato (ez tortent
+    # a MinIO-val, lasd docs/postmortem.md). A `make pin-images` ezt digestre
+    # oldja fel, es a .env-be irja.
+    image: ${OBJECTSTORE_IMAGE:-chrislusf/seaweedfs:4.56}
+
+    # A kep SAJAT entrypointjat hasznaljuk: a `server` alparancs egy
+    # folyamatban inditja a mastert, a volume-szervert, a filert es az S3
+    # API-t, es maga allitja be a `-dir=/data`-t.
+    #
+    # Fontos: itt NEM szabad shellt inditani. A kep entrypointja a nem ismert
+    # elso argumentumot a `weed` binarisnak adja at (`exec /usr/bin/weed $@`),
+    # igy egy `sh -c ...` parancsbol `weed sh -c ...` lenne, es a kontener
+    # azonnal elhasalna.
+    #
+    # Az `-ip.bind` a KOTESI cim, az `-ip` a meghirdetett nev, a kettot nem
+    # szabad osszekeverni ("-ip=0.0.0.0" mukodeskepes allapotot ad).
+    command:
+      - server
+      - -ip=objectstore
+      - -ip.bind=0.0.0.0
+      - -s3
+      - -s3.port=9000
+      - -s3.config=/etc/seaweedfs/s3.json
+    volumes:
+      - objectdata:/data
+      # A hozzaferesi kulcsokat tartalmazo konfigot a `make bootstrap`
+      # allitja elo a .env ertekeibol. A .local/ konyvtarat a .gitignore
+      # kizarja, igy a kulcs nem kerul verziokezelesbe.
+      - ./.local/s3.json:/etc/seaweedfs/s3.json:ro
+    ports:
+      - "${S3_PORT:-9000}:9000"
+      - "${S3_ADMIN_PORT:-9333}:9333"
+    healthcheck:
+      # Azt ellenorizzuk, amire az alkalmazasnak szuksege van: valaszol-e az
+      # S3 vegpont. Barmilyen HTTP-valasz jo (hitelesites nelkul 403 a
+      # helyes valasz), ezert a statuszkod helyett a valasz letere szurunk.
+      test: ["CMD-SHELL", "wget -q -S -O /dev/null http://127.0.0.1:9000/ 2>&1 | grep -q HTTP"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  # Egyszer futo migracio: az app es a worker ezt varja meg.
+  migrate:
+    <<: *app-build
+    environment: *app-env
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *app-build
+    environment: *app-env
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      objectstore:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  worker:
+    <<: *app-build
+    environment: *app-env
+    command: ["arq", "app.worker.main.WorkerSettings"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      objectstore:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9100/metrics"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  objectdata:
