@@ -14,7 +14,12 @@
 
 loki:
   enabled: true
-  isDefault: true
+  # A Prometheus az alapertelmezett adatforras (a kube-prometheus-stack
+  # jeloli annak), es az SLO-muszerfal is arra epul. Ket alapertelmezett
+  # adatforras eseten a Grafana EL SEM INDUL:
+  #   Datasource provisioning error: Only one datasource per organization
+  #   can be marked as default
+  isDefault: false
 
   # Egy peldany, fajlrendszeri tarolas. Egy fos projektben a Loki furt
   # (ingester, distributor, querier kulon) tobbet fogyasztana, mint az
