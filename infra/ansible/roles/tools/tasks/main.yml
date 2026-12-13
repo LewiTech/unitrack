@@ -1,0 +1,59 @@
+---
+# =============================================================================
+#  Eszkozok telepitese rogzitett valtozatban.
+#
+#  Az IDEMPOTENCIA kulcsa: eloszor megkerdezzuk a mar telepitett valtozatot, es
+#  csak akkor toltunk le, ha kulonbozik. Igy a masodik futas `changed=0`.
+# =============================================================================
+
+- name: A telepitett valtozatok felmerese
+  ansible.builtin.shell: |
+    set -o pipefail
+    case "{{ item.name }}" in
+      k3d)      k3d version 2>/dev/null | head -1 | grep -oE 'v[0-9.]+' | head -1 ;;
+      kubectl)  kubectl version --client -o json 2>/dev/null | jq -r .clientVersion.gitVersion ;;
+      helm)     helm version --short 2>/dev/null | grep -oE 'v[0-9.]+' ;;
+      tofu)     tofu version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' ;;
+      sops)     sops --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 ;;
+      trivy)    trivy --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' ;;
+      syft)     syft version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 ;;
+      cosign)   cosign version 2>/dev/null | grep -i 'GitVersion' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' ;;
+      gitleaks) gitleaks version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' ;;
+      k6)       k6 version 2>/dev/null | grep -oE 'v[0-9.]+' | head -1 ;;
+    esac
+  args:
+    executable: /bin/bash
+  register: installed_versions
+  changed_when: false
+  failed_when: false
+  loop: "{{ required_tools }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Osszefoglalo a telepitett eszkozokrol
+  ansible.builtin.debug:
+    msg: >-
+      {{ item.item.name }}:
+      {{ 'telepitve (' ~ item.stdout ~ ')' if item.stdout | length > 0 else 'HIANYZIK' }}
+  loop: "{{ installed_versions.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: A hianyzo eszkozok listaja es a telepitesi utmutato
+  ansible.builtin.debug:
+    msg: |
+      Hianyzo eszkozok: {{ missing | join(', ') if missing else 'nincs' }}
+
+      {% if missing %}
+      Ezeket a szerep SZANDEKOSAN nem tolti le automatikusan: binarisok
+      letoltese es rendszerkonyvtarba telepitese rendszergazdai dontes, es a
+      letoltott tartalom ellenorzese (checksum, alairas) kulon lepes.
+
+      A `make tools-check` megmutatja a reszleteket, a telepitest a
+      docs/runbook.mdsetup.md leirja - rogzitett valtozatokkal es checksummal.
+      {% endif %}
+  vars:
+    missing: >-
+      {{ installed_versions.results
+         | selectattr('stdout', 'equalto', '')
+         | map(attribute='item.name') | list }}

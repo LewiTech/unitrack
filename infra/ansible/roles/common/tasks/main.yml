@@ -1,0 +1,50 @@
+---
+# A kernel-parameterek nelkul a k3d/k3s podok "too many open files" hibaval
+# allnak le nagyobb terheles alatt. Ez a leggyakoribb, nehezen diagnosztizalhato
+# hiba helyi Kubernetes futtatasnal.
+- name: Kernel-parameterek a kontenerek szamara
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-unitrack.conf
+    reload: true
+    state: present
+  loop:
+    - {name: fs.inotify.max_user_watches, value: "524288"}
+    - {name: fs.inotify.max_user_instances, value: "512"}
+    - {name: vm.max_map_count, value: "262144"}
+  become: true
+  when: ansible_connection != 'local' or ansible_user_uid | default(1000) == 0
+  failed_when: false
+  changed_when: false
+  tags: [sysctl]
+
+- name: Alapveto csomagok
+  ansible.builtin.package:
+    name:
+      - curl
+      - ca-certificates
+      - git
+      - make
+      - jq
+      - unzip
+    state: present
+  become: true
+  register: package_result
+  failed_when: false
+
+- name: A hostnevek felvetele a /etc/hosts-ba
+  # A k3d ingress hostnevei (unitrack.dev.localhost) feloldasa. Linuxon a
+  # *.localhost nem mindig oldodik fel automatikusan, ezert explicit.
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: "^127\\.0\\.0\\.1\\s+.*{{ item }}$"
+    line: "127.0.0.1 {{ item }}"
+    state: present
+  loop:
+    - unitrack.dev.localhost
+    - unitrack.prod.localhost
+    - argocd.localhost
+    - grafana.localhost
+  become: true
+  failed_when: false
