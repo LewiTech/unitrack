@@ -61,6 +61,11 @@ migration:
   enabled: true
   backoffLimit: 2
   activeDeadlineSeconds: 300
+  # Meddig varja az init container, hogy az adatbazis TCP-n valaszoljon.
+  # Legyen kisebb, mint az activeDeadlineSeconds, kulonben a Job hatarideje
+  # jar le elobb, es a hiba oka nem a varakozasbol, hanem egy idotullepesbol
+  # fog latszani.
+  waitForDbSeconds: 180
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {cpu: 500m, memory: 384Mi}

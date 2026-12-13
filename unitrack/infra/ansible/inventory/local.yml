@@ -1,0 +1,9 @@
+# A fejlesztoi gep: a konfiguraciokezeles itt a SAJAT gepet allitja be
+# (eszkozok, Docker, k3d). Ez az a reteg, amit a felhos migracio utan egy
+# tavoli VM-re iranyitunk at - ugyanazokkal a szerepekkel.
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+  vars:
+    unitrack_user: "{{ lookup('env', 'USER') | default('hallgato', true) }}"

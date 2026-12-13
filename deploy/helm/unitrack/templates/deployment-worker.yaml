@@ -14,6 +14,11 @@ metadata:
   labels:
     {{- include "unitrack.labels" . | nindent 4 }}
     app.kubernetes.io/component: worker
+  annotations:
+    # Telepitesi sorrend: a fuggosegek (0. hullam) es a migracio (1. hullam)
+    # UTAN. E nelkul a worker a migracioval parhuzamosan indulna, es addig
+    # hibazna, amig a sema el nem keszul.
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: {{ .Values.worker.replicaCount | int64 }}
   revisionHistoryLimit: 5

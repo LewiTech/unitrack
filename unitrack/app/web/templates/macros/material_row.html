@@ -1,0 +1,44 @@
+{#
+  Oktatói anyag sora. A `material_type` háromértékű (link / file / video),
+  és eldönti, hogy a cím hova linkel: külső URL-re vagy a presigned
+  letöltésre (`/api/v1/materials/{id}/file`).
+#}
+{# A típus címkéjét a `material_type_label` globális adja (app/web/filters.py). #}
+{% set MATERIAL_TYPE_ICO = {"link": "↗", "file": "▤", "video": "▶"} %}
+
+{% macro material_row(material, course) %}
+{% set mt = material.material_type | string %}
+<li class="material-row row" id="material-{{ material.id }}" data-type="{{ mt }}">
+  <span class="chip chip--type">
+    <span aria-hidden="true">{{ MATERIAL_TYPE_ICO.get(mt, "▤") }}</span>
+    {{ material_type_label(material.material_type) }}
+  </span>
+
+  <div class="material-main">
+    {% if mt == "file" %}
+    <a class="row-title" href="/api/v1/materials/{{ material.id }}/file">{{ material.title }}</a>
+    {% elif material.url %}
+    <a class="row-title" href="{{ material.url }}" rel="noopener noreferrer" target="_blank">{{ material.title }}</a>
+    {% else %}
+    <span class="row-title">{{ material.title }}</span>
+    {% endif %}
+
+    <span class="row-sub">
+      {% if material.source_label %}Forrás: {{ material.source_label }}{% endif %}
+      {% if material.size_bytes %}{% if material.source_label %} · {% endif %}{{ material.size_bytes | filesize }}{% endif %}
+      {% if material.url and mt != "file" %}{% if material.source_label or material.size_bytes %} · {% endif %}{{ material.url | truncate_chars(60) }}{% endif %}
+    </span>
+  </div>
+
+  <div class="cell-actions">
+    <form class="inline-form" method="post" action="/materials/{{ material.id }}"
+          hx-delete="/materials/{{ material.id }}"
+          hx-confirm="Biztosan törlöd? Ez nem visszavonható."
+          hx-target="closest .row" hx-swap="outerHTML swap:200ms">
+      <input type="hidden" name="_method" value="DELETE">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit" class="btn btn-danger btn-xs">Törlés</button>
+    </form>
+  </div>
+</li>
+{% endmacro %}

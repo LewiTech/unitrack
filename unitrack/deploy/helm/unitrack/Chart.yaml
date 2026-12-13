@@ -1,0 +1,23 @@
+apiVersion: v2
+name: unitrack
+description: Egyetemi tanulmanykoveto - API, HTMX felulet es aszinkron worker
+type: application
+
+# A chart valtozata a telepitesi leiras valtozata; az appVersion a futtatott
+# alkalmazas valtozata. A ketto szandekosan kulon: egy ertekfajl-javitas nem
+# jelent uj alkalmazas-kiadast.
+version: 0.1.0
+appVersion: "0.1.0"
+
+keywords: [education, fastapi, htmx]
+home: https://github.com/OWNER/unitrack
+sources:
+  - https://github.com/OWNER/unitrack
+
+maintainers:
+  - name: UniTrack
+    email: hallgato@example.test
+
+annotations:
+  category: Education
+  licenses: MIT

@@ -18,6 +18,10 @@ metadata:
     {{- include "unitrack.labels" . | nindent 4 }}
     app.kubernetes.io/component: api
   annotations:
+    # Telepitesi sorrend: a fuggosegek (0. hullam) es a migracio (1. hullam)
+    # UTAN. E nelkul az alkalmazas a migracioval parhuzamosan indulna, es a
+    # keszenleti probe addig bukna, amig a sema el nem keszul.
+    argocd.argoproj.io/sync-wave: "2"
     # A kiadas visszavezetheto a forrasra - ez a rollback bizonyitekanak alapja.
     unitrack.io/release: {{ include "unitrack.release" . | quote }}
 spec:

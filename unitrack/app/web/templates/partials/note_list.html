@@ -1,0 +1,12 @@
+{% from "macros/note_row.html" import note_row with context %}
+{% for note in notes %}{{ note_row(note, course) }}{% endfor %}
+{% if not notes %}
+<tr class="empty-row">
+  <td colspan="6">
+    <div class="empty">
+      <p class="empty-title">Még nincs jegyzeted ehhez a tárgyhoz.</p>
+      <p class="empty-text">PDF, Markdown vagy PNG fájlt tölthetsz fel, legfeljebb 25 MB-ot.</p>
+    </div>
+  </td>
+</tr>
+{% endif %}

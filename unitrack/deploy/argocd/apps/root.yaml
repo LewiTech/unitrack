@@ -1,0 +1,36 @@
+# =============================================================================
+#  App-of-apps: a gyoker alkalmazas
+#
+#  Ez az EGYETLEN eroforras, amit kezzel kell alkalmazni. Innentol minden
+#  tovabbi alkalmazast az Argo CD vesz at a Gitbol - beleertve sajat magat is.
+#
+#  Telepites:
+#    kubectl apply -f deploy/argocd/projects/unitrack.yaml
+#    kubectl apply -f deploy/argocd/apps/root.yaml
+# =============================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: unitrack-root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: unitrack
+  source:
+    repoURL: https://github.com/OWNER/unitrack.git
+    targetRevision: main
+    path: deploy/argocd/apps
+    directory:
+      recurse: false
+      # A gyoker alkalmazas sajat magat ne vegye fel ujra.
+      exclude: "root.yaml"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
