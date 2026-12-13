@@ -11,10 +11,10 @@ output "namespaces" {
 output "urls" {
   description = "Hol erheto el, ami elkeszult"
   value = {
-    argocd    = "http://argocd.localhost:${var.http_port}"
-    app_dev   = "http://unitrack.dev.localhost:${var.http_port}"
-    app_prod  = "http://unitrack.prod.localhost:${var.http_port}"
-    grafana   = "http://grafana.localhost:${var.http_port}"
+    argocd   = "http://argocd.localhost:${var.http_port}"
+    app_dev  = "http://unitrack.dev.localhost:${var.http_port}"
+    app_prod = "http://unitrack.prod.localhost:${var.http_port}"
+    grafana  = "http://grafana.localhost:${var.http_port}"
   }
 }
 
