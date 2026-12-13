@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+coverage.xml
+*.egg-info/
+dist/
+build/
+
+# Kornyezet es titkok
+.env
+.env.local
+*.pem
+*.key
+!deploy/secrets/*.enc.yaml
+age.key
+age-key.txt
+
+# OpenTofu / Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+crash.log
+tofu.tfvars
+
+# Kubernetes
+kubeconfig
+kubeconfig-*
+*.kubeconfig
+
+# Eszkoz-kimenetek
+/tmp/
+sbom-*.json
+trivy-*.json
+*.sarif
+load/results/
+playwright-report/
+test-results/
+.playwright/
+
+# Szerkeszto / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+
+# A bootstrap altal generalt helyi konfiguracio
+.local/
+dump.rdb
