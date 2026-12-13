@@ -1,0 +1,45 @@
+# =============================================================================
+#  gitleaks konfiguracio
+# =============================================================================
+title = "UniTrack titok-szivargas vizsgalat"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "unitrack-api-token"
+description = "UniTrack API token (ut_ elotag)"
+regex = '''ut_[A-Za-z0-9_-]{40,}'''
+tags = ["token", "unitrack"]
+
+[[rules]]
+id = "unitrack-argon2-hash"
+description = "Argon2 jelszo-hash"
+regex = '''\$argon2(id|i|d)\$v=\d+\$m=\d+,t=\d+,p=\d+\$[A-Za-z0-9+/=]{16,}\$[A-Za-z0-9+/=]{16,}'''
+tags = ["hash", "unitrack"]
+
+[allowlist]
+description = "Szandekosan nem titok"
+
+paths = [
+  # Pelda-konfiguracio
+  '''\.env\.example$''',
+  # SOPS-szal titkositott fajlok: a tartalom mar titkositott.
+  '''deploy/secrets/.*\.enc\.ya?ml$''',
+  # Rogzitett fuggosegek: a hash-ek nem titkok.
+  '''uv\.lock$''',
+]
+
+regexes = [
+  '''CHANGE_ME[A-Za-z0-9_]*''',
+  # A tesztekben szandekosan szerepelnek fix, publikus teszt-ertekek.
+  '''teszt-titok-csak-a-tesztekhez[A-Za-z0-9-]*''',
+  '''ci-only-not-a-real-secret[A-Za-z0-9-]*''',
+  '''ci-access-key''',
+  '''ci-secret-key''',
+  '''unitrack-local-dev''',
+  '''teszt-jelszo-[0-9]+''',
+  '''smoke-[0-9]+''',
+  '''insecure-local-development-key-change-me''',
+]
+
