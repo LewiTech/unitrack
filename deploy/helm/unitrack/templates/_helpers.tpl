@@ -27,7 +27,7 @@
 
 {{- define "unitrack.release" -}}
 {{- if .Values.image.digest -}}
-{{- .Values.image.digest | trunc 19 -}}
+{{- .Values.image.digest | trimPrefix "sha256:" | trunc 12 -}}
 {{- else -}}
 {{- default .Chart.AppVersion .Values.image.tag -}}
 {{- end -}}
