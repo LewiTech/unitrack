@@ -28,7 +28,7 @@ locals {
   # Kornyezetek es az eroforraskeretuk. A kvota resze a kornyezet-
   # elkulonitesnek: a dev nem tudja elvonni a prod eroforrasait.
   environments = {
-    dev = { cpu = "1", memory = "2Gi", pods = "15" }
+    dev  = { cpu = "1", memory = "2Gi", pods = "15" }
     prod = { cpu = "2", memory = "4Gi", pods = "25" }
   }
 }

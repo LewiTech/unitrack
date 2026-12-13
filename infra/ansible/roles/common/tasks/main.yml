@@ -3,20 +3,18 @@
 # allnak le nagyobb terheles alatt. Ez a leggyakoribb, nehezen diagnosztizalhato
 # hiba helyi Kubernetes futtatasnal.
 - name: Kernel-parameterek a kontenerek szamara
-  ansible.posix.sysctl:
-    name: "{{ item.name }}"
-    value: "{{ item.value }}"
-    sysctl_file: /etc/sysctl.d/99-unitrack.conf
-    reload: true
-    state: present
-  loop:
-    - {name: fs.inotify.max_user_watches, value: "524288"}
-    - {name: fs.inotify.max_user_instances, value: "512"}
-    - {name: vm.max_map_count, value: "262144"}
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-unitrack.conf
+    mode: "0644"
+    owner: root
+    group: root
+    content: |
+      fs.inotify.max_user_watches = 524288
+      fs.inotify.max_user_instances = 512
+      vm.max_map_count = 262144
   become: true
-  when: ansible_connection != 'local' or ansible_user_uid | default(1000) == 0
   failed_when: false
-  changed_when: false
+  notify: Kernel-parameterek ervenyesitese
   tags: [sysctl]
 
 - name: Alapveto csomagok
@@ -30,7 +28,7 @@
       - unzip
     state: present
   become: true
-  register: package_result
+  register: common_package_result
   failed_when: false
 
 - name: A hostnevek felvetele a /etc/hosts-ba

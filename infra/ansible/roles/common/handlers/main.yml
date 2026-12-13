@@ -1,0 +1,7 @@
+---
+- name: Kernel-parameterek ervenyesitese
+  ansible.builtin.command:
+    cmd: sysctl --system
+  become: true
+  changed_when: false
+  failed_when: false

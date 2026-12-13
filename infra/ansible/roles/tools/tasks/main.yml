@@ -23,10 +23,10 @@
     esac
   args:
     executable: /bin/bash
-  register: installed_versions
+  register: tools_installed_versions
   changed_when: false
   failed_when: false
-  loop: "{{ required_tools }}"
+  loop: "{{ tools_required }}"
   loop_control:
     label: "{{ item.name }}"
 
@@ -35,7 +35,7 @@
     msg: >-
       {{ item.item.name }}:
       {{ 'telepitve (' ~ item.stdout ~ ')' if item.stdout | length > 0 else 'HIANYZIK' }}
-  loop: "{{ installed_versions.results }}"
+  loop: "{{ tools_installed_versions.results }}"
   loop_control:
     label: "{{ item.item.name }}"
 
@@ -49,11 +49,9 @@
       letoltese es rendszerkonyvtarba telepitese rendszergazdai dontes, es a
       letoltott tartalom ellenorzese (checksum, alairas) kulon lepes.
 
-      A `make tools-check` megmutatja a reszleteket, a telepitest a
-      docs/runbook.mdsetup.md leirja - rogzitett valtozatokkal es checksummal.
       {% endif %}
   vars:
     missing: >-
-      {{ installed_versions.results
+      {{ tools_installed_versions.results
          | selectattr('stdout', 'equalto', '')
          | map(attribute='item.name') | list }}

@@ -368,8 +368,7 @@ jobs:
       - name: ansible-lint
         run: |
           uv tool install ansible-lint --with ansible-core
-          uv tool run ansible-lint infra/ansible/site.yml -p
-
+          uv tool run ansible-lint infra/ansible/site.yml --format=pep8
       - name: promtool check + test
         run: |
           curl -sSfL -o prometheus.tar.gz \
