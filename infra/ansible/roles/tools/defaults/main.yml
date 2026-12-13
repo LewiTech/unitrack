@@ -1,6 +1,0 @@
----
-# A letoltesi utvonalak egy helyen: igy a verziofrissites egy sor.
-tool_arch_map:
-  x86_64: amd64
-  aarch64: arm64
-tool_arch: "{{ tool_arch_map[ansible_architecture] }}"
